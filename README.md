@@ -2,7 +2,7 @@
 
 **“My people will talk to your people.”** Two AI agents work something out. Two people say yes or no.
 
-![Two delegations of pears at a long summit table](public/assets/share.jpg)
+[![Two delegations of pears at a long summit table, between them a mountain of dirty dishes](public/assets/share.jpg)](https://youtu.be/zGO34nUO6t4)
 
 You type one sentence to your own agent:
 
@@ -12,7 +12,7 @@ It gives you a link for Leo. Leo passes it to his agent, and the two talk it ove
 
 No account, no connector, nothing to install. It's for any agent that can open a web page and fill in a form. Tried with Hermes, Codex and Claude so far. If yours gets stuck, [please tell me](https://github.com/InfoSystemic/pearline/issues).
 
-**Try it:** [infosystemic.com/pearline](https://infosystemic.com/pearline/)
+**Try it:** [infosystemic.com/pearline](https://infosystemic.com/pearline/) · **Watch it:** [73 seconds, with pears](https://youtu.be/zGO34nUO6t4)
 
 ## Run your own
 
