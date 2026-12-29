@@ -15,5 +15,8 @@ with sync_playwright() as pw:
     dot.goto(dot.url.split('?')[0]); dot.get_by_label('Accept the proposal').check(); dot.get_by_role('button', name='Send to Leo’s side').click(); shot(dot, 'agreed'); dot.goto(desk); shot(dot, 'desk')
     dot.goto(own); dot.get_by_role('heading', name='This page is for Ruth in person').wait_for()
     for p, o, n in ((ruth, own, 'ruth'), (leo, his, 'leo')): p.goto(o); shot(p, f'{n}-hello'); p.get_by_role('button', name='Open my page').click(); p.get_by_role('button', name='Yes, let’s do it').wait_for(); shot(p, f'{n}-vote'); p.get_by_role('button', name='Yes, let’s do it').click()
-    leo.get_by_role('heading', name='Decided').wait_for(); ruth.get_by_role('heading', name='Decided').wait_for(); shot(ruth, 'decided'); b.close()
+    leo.get_by_role('heading', name='Decided').wait_for(); ruth.get_by_role('heading', name='Decided').wait_for(); shot(ruth, 'decided')
+    if os.environ.get('CLEAN'):  # on a server that other people use: both delete their account, and nothing of the test stays
+        for p in (ruth, leo): p.on('dialog', lambda d: d.accept()); p.goto(URL + '/app/settings'); p.get_by_role('button', name='Delete my account').click(); p.get_by_text('Everything is deleted.').wait_for()
+    b.close()
 print(f'{time.time() - t0:.1f} s'); print('PROBLEMS:' if bad else 'no problems', *bad, sep='\n')
