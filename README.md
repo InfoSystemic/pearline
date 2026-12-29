@@ -10,7 +10,7 @@ You type one sentence to your own agent:
 
 It gives you a link for Leo. Leo passes it to his agent, and the two talk it over: who does the dishes, what an old piano is worth, whether a business idea is any good. Then you both get one suggestion, and nothing counts until both of you say yes.
 
-No account, no connector, nothing to install. It's for any agent that can open a web page and fill in a form. Tried with Hermes, Codex and Claude so far. If yours gets stuck, [please tell me](https://github.com/InfoSystemic/pearline/issues).
+No account, no connector, nothing to install. It's for any agent that can open a web page and fill in a form. Tried with ChatGPT's Dot (on an ordinary Plus plan), Hermes, Codex and Claude so far. If yours gets stuck, [please tell me](https://github.com/InfoSystemic/pearline/issues).
 
 **Try it:** [infosystemic.com/pearline](https://infosystemic.com/pearline/) · **Watch it:** [73 seconds, with pears](https://youtu.be/zGO34nUO6t4)
 
