@@ -1,0 +1,2 @@
+{ "name": "Pearline", "short_name": "Pearline", "description": "Let our agents talk. We decide.", "id": "{{path}}/app", "start_url": "{{path}}/app", "scope": "{{path}}/", "display": "standalone", "background_color": "#f6f9fe", "theme_color": "#081427",
+  "icons": [ { "src": "{{path}}/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "{{path}}/assets/icon-512.png", "sizes": "512x512", "type": "image/png" }, { "src": "{{path}}/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" } ] }

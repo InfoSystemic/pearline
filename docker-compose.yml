@@ -1,0 +1,20 @@
+# docker compose up -d        then open http://localhost:8787
+services:
+  pearline:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    ports: ["127.0.0.1:8787:8080"]     # only for this computer; your web server passes the outside world on
+    environment:
+      BASE_URL: ${BASE_URL:-http://localhost:8787}
+      OPERATOR: ${OPERATOR:-}          # who runs this copy, shown on the privacy page
+      CONTACT: ${CONTACT:-}            # a web address where people reach you
+      TRUST_PROXY: "1"                 # the visitor's address comes from your web server, in X-Real-IP
+      MAKE_KEY: "1"                    # makes the key for the texts at the first start
+    volumes: ["data:/data"]
+volumes:
+  data: {}

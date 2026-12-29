@@ -1,0 +1,6 @@
+.git
+.github
+.local
+node_modules
+test
+*.md

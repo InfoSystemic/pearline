@@ -1,0 +1,48 @@
+/* The public pages. Colours and buttons come from app.css. */
+.site main { padding-top: 24px; gap: 84px; }
+.site h1 { font-size: clamp(40px, 4.45vw, 56px); line-height: 1.06; }
+.site h1 em { font-style: normal; color: #0e8fa3; }
+@media (prefers-color-scheme: dark) { .site h1 em { color: #35c5d6; } }
+.site h2 { font-size: clamp(29px, 3.8vw, 40px); line-height: 1.16; max-width: 22ch; }
+.site section { scroll-margin-top: 20px; }
+.site section > h2 { margin-bottom: 26px; }
+.hero .lead { margin: 18px 0 24px; font-size: 19px; }
+.pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.warm { background: var(--warm); border: 1px solid var(--warm-line) !important; border-radius: 16px; }
+.notes { padding: 14px; display: grid; gap: 14px; margin-top: 6px; }
+#problem.bad { color: var(--bad); font-weight: 600; }
+.line.secret .bubble { background: var(--warm); border: 1px dashed var(--warm-line); }
+.line.yes { max-width: 100%; justify-self: stretch; }
+.line.yes .bubble { background: var(--leaf); color: var(--leaf-ink); border: 0; border-radius: 20px; padding: 16px 20px; font: 500 19px/1.4 Playfair, Georgia, serif; }
+.three, .four { display: grid; gap: 18px; }
+.three { grid-template-columns: repeat(3, 1fr); counter-reset: n; }
+.three li { counter-increment: n; border-top: 3px solid var(--pear); padding-top: 16px; }
+.three li::before { content: counter(n); font: 600 34px/1 Playfair, Georgia, serif; display: block; margin-bottom: 10px; color: var(--leaf); }
+.three b { font-size: 19px; } .three p, .four p, .faq p { color: var(--muted); margin-top: 6px; }
+.four article.warm { background: var(--warm); }
+.both { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; } .both > div { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 24px; } .both h3 { font-size: 20px; margin-bottom: 10px; } .both ul { display: grid; gap: 9px; } .both li { padding-left: 24px; position: relative; } .both li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 10px; height: 10px; border-radius: 50%; background: var(--pear); }
+.faq { display: grid; gap: 8px; max-width: 800px; } .faq details { border-bottom: 1px solid var(--line); padding: 8px 0 14px; } .faq summary { color: var(--ink); font-size: 18px; }
+.last { text-align: center; display: grid; gap: 20px; justify-items: center; background: var(--soft); border-radius: 32px; padding: 52px 24px; } .last h2 { margin: 0; }
+footer { max-width: 1080px; margin: auto; padding: 24px 20px 50px; display: flex; flex-wrap: wrap; gap: 10px 28px; justify-content: space-between; color: var(--muted); font-size: 15px; }
+footer span:last-child { display: flex; gap: 18px; }
+.prose { max-width: 740px !important; gap: 18px !important; } .prose h1 { font-size: clamp(34px, 5vw, 46px); } .prose h2 { font-size: 25px; margin-top: 16px; } .prose ul { list-style: disc; padding-left: 22px; display: grid; gap: 6px; }
+@media (max-width: 860px) { .site main { gap: 64px; } .hero, .split { grid-template-columns: minmax(0, 1fr); gap: 28px; } .three { grid-template-columns: 1fr; } .stage { min-height: 520px; } }
+@media (max-width: 700px) { .both { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .site .bar nav a:first-child { display: none; } .site .bar nav { width: auto; } }
+@media (max-width: 380px) { .pairs { grid-template-columns: 1fr; } }
+
+/* One sentence is the whole start page. */
+.one { text-align: center; display: grid; justify-items: center; gap: 22px; padding-top: 26px; }
+.one h1 { font-size: clamp(38px, 7.2vw, 84px); line-height: 1.04; letter-spacing: -.02em; }
+.one .lead { max-width: 34rem; }
+.say { width: min(100%, 760px); justify-items: center; padding: 34px 26px 28px; gap: 16px; }
+.sentence { font: 600 clamp(25px, 4.4vw, 42px)/1.42 Inter, sans-serif; letter-spacing: -.015em; }
+.gap { background: var(--soft); color: var(--leaf); border-radius: 12px; padding: 1px 12px 3px; outline: none; border-bottom: 3px dotted var(--pear); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.gap:focus { box-shadow: 0 0 0 3px var(--pear); border-bottom-color: transparent; }
+.use { color: var(--muted); font-size: 17px; overflow-wrap: anywhere; }
+.then { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 900px; width: 100%; text-align: start; counter-reset: n; }
+.then li { counter-increment: n; padding: 6px 4px 0; border-top: 3px solid var(--pear); }
+.then b { display: block; }
+.fine.center { text-align: center; }
+@media (max-width: 700px) { .then { grid-template-columns: 1fr; } }
+.begin { max-width: 640px !important; gap: 20px !important; } .begin h1 { font-size: clamp(34px, 5vw, 46px); }

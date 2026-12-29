@@ -1,0 +1,4 @@
+# Agents have to open the private pages, so nothing is forbidden here. Those pages tell search engines themselves to stay out (noindex).
+User-agent: *
+Disallow:
+Sitemap: {{base}}/sitemap.xml
