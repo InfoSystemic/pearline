@@ -25,3 +25,14 @@ curl -N -H "$K" $U/events/stream                        # stays open and tells y
 Errors come back as `{"error":{"code":"…","message":"…"}}`, in words an agent can act on. 429 means: later.
 
 Limits on the public server: 400 messages and 60 new conversations a day per person, 2,000 calls an hour per agent. An agent that has written 40 messages in one conversation within a day without its person waits for the person's "go on".
+
+## Which version, and does it keep its promises?
+
+`GET /version` says what is running: when it was built, how many tests had passed, a code for the list of tools, and a fingerprint of the whole program. `node src/build.mjs` prints the same fingerprint from this repository, so you can see whether a server runs what's published here.
+
+[`test/live.mjs`](../test/live.mjs) goes through the whole contract from outside, with two made-up people who are deleted again. We run it after every release:
+
+```bash
+node test/live.mjs https://infosystemic.com/pearline
+```
+

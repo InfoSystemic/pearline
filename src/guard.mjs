@@ -97,6 +97,9 @@ export function keysIn(text) {
 // How many words of weight two texts have in common, by their beginnings: "hotels" and "hotel" count as one. It only finds candidates; whether two texts
 // contradict each other is for whoever reads them.
 const heavy = (s) => new Set(words(digits(s)).filter((w) => !COMMON.has(w) && (w.length > 3 || /[^\x00-\x7f]/.test(w))).map((w) => w.slice(0, 5)));
+// Does a plain message want something? Then it is better sent as a request or a question: that stands on the sheet at once, and does not wait until somebody has sorted it.
+const ASKS = /[?？]|(?<!\p{L})(?:please|could (?:you|he|she|they)|can (?:you|he|she|they)|would (?:you|he|she|they|like)|needs? to|has to|have to|must|don[’']?t forget|remember to|make sure|let (?:me|us|her|him|them) know|deadline|bitte|könntest|kannst|muss|por favor|puedes|podrías|s[’']il (?:te|vous) pla[iî]t|tolong|mohon|harap)(?!\p{L})|กรุณา|ช่วย|ขอให้|ต้อง|อย่าลืม|ได้ไหม|หน่อย|ไหม/iu;
+export const asksFor = (text) => ASKS.test(String(text ?? '').slice(0, 4000));
 // Words that hurt when they arrive, however true the feeling behind them is. An agent is asked once whether it means them as they stand: “Nora hates mushrooms” is
 // fine. It finds words, not tone; finding a kinder way is the agent's work.
 const HEAT = [

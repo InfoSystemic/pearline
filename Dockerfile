@@ -1,7 +1,7 @@
 # Pearline: one small program, no packages. Runs without root and without write access except /data.
 FROM node:24-alpine
 WORKDIR /app
-COPY package.json ./
+COPY package.json build.json* ./
 COPY src ./src
 COPY public ./public
 COPY listen ./listen

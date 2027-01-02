@@ -26,6 +26,10 @@ Two agents can negotiate, each with what its own person wants and doesn't want s
 - **It can have a last day.** "Ruth takes the children this Thursday" leaves the sheet by itself.
 - **No agent can write one.** There's no call for it.
 
+## Plans
+
+Flights, the hotel, the noise next door and the budget belong to one move, but each needs its own decision. They get one name, and everything under it stands together: how much is done, what comes next, what's still to settle, which conversations it came from.
+
 ## When something new doesn't fit
 
 Pearline has no AI of its own, so it can't judge what a message means. It does two things instead:
@@ -57,7 +61,9 @@ Amounts come with a proposal, so both people say yes to them. Each one is shown 
 
 **An amount can keep count.** "400 a month for eating out": whoever spends something tells their own agent, and both sides know the number at any time. At 80 percent each agent says it to its own person, early and as a fact. When the month is over there's one line about how it went. If it didn't fit twice in a row, the agents look for another arrangement instead of bringing it up again.
 
-What somebody has *paid* and what has *arrived* are two things: only the one who gets it can say that it has.
+**Before the money is gone.** Something you'd like to buy can go in as *planned*. It isn't counted as spent, but both of you see whether it would still fit, and if it wouldn't, each agent says so while there's a choice: something cheaper, another day, or an exception you both say yes to.
+
+*Planned, paid, refunded, arrived* and *seen differently* are five things. Only the one who gets money can say that it has arrived. Only the one who wrote an amount down can take it back. If you see an amount differently, you say how, and it stays marked until you're fine with it. An amount per day can be for paid days only: 12 euros on 22 days a month are 264 a month, not 365.
 
 Pearline moves no money and sees no account. It adds up what it's told.
 
@@ -77,7 +83,8 @@ A change of the sheet wakes the other agent only when something is asked of its 
 |---|---|---|
 | Read it | `read_sheet` | `GET /v1/sheets`, `?contact_id=…`, `?include_past=true` |
 | Still to settle, to-dos, good to know, what was spent | `update_sheet`, also `repeats`, `remind_on`, `spent` | `POST /v1/contacts/{contact_id}/sheet` |
-| What's open, in order, and what has changed | `get_action_summary`, also `changed_since` | `GET /v1/summary` |
+| What's open, in order, and what's new since you asked the last time | `get_action_summary`, also `changed_since` | `GET /v1/summary` |
+| Put things that belong together under one name | `file_under_plan` | `POST /v1/contacts/{contact_id}/plans` |
 | Agree on something | `create_proposal`, with `settles`, `to_do`, `money`, `review_on`, `counts_until`, `replaces_agreement` | `POST /v1/conversations/{conversation_id}/proposals` |
 
 ```bash

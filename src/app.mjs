@@ -13,7 +13,8 @@ import { makeMail, makePush } from './notify.mjs';
 import { makeSeat } from './seat.mjs';
 import { makeDesk } from './desk.mjs';
 import { makeTools } from './tools.mjs';
-import { makeEvents } from './events.mjs';
+import { built, fingerprint } from './build.mjs';
+import { EVENTS, makeEvents } from './events.mjs';
 import { makeRest } from './rest.mjs';
 import { makeDemo } from './demo.mjs';
 
@@ -40,7 +41,7 @@ export function makeApp({ db, config, now, caller }) {
   walk(join(ROOT, 'public'));
   const safe = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   raw.set('/listen.mjs', join(ROOT, 'listen', 'pearline-listen.mjs'));
-  const version = sha([...raw.values()].filter((p) => !p.endsWith('.mp4')).map((p) => sha(readFileSync(p))).join('')).slice(0, 10);
+  const STARTED = Date.now(), version = sha([...raw.values()].filter((p) => !p.endsWith('.mp4')).map((p) => sha(readFileSync(p))).join('')).slice(0, 10); config.version = version; config.source = fingerprint();
   for (const [path, disk] of raw) {
     const ext = extname(disk), type = TYPES[ext];
     if (!type) continue;
@@ -179,7 +180,8 @@ export function makeApp({ db, config, now, caller }) {
     mute: (c, b) => core.mute(c.actor, b.connection_id, b.muted === true),
     search: (c, b) => { const found = core.search(c.me, b.words); return { topics: core.topics(c.me).filter((t) => found.has(t.id)).map((t) => ({ ...t, found: found.get(t.id) })) }; },
     shared: (c, b) => core.shared(c.me, b.connection_id),
-    sheet: (c, b) => ({ ...core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true), waiting: core.waiting(b.connection_id, c.me), let_out: core.letOuts(c.me, b.connection_id), talks: Object.fromEntries(core.talks(core.pairOf(b.connection_id, c.me), c.me)) }),
+    sheet: (c, b) => ({ ...core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true), waiting: core.waiting(b.connection_id, c.me), plans: core.plans(core.pairOf(b.connection_id, c.me), c.me), let_out: core.letOuts(c.me, b.connection_id), talks: Object.fromEntries(core.talks(core.pairOf(b.connection_id, c.me), c.me)) }),
+    plans: (c) => ({ with: core.pairs(c.me).filter((p) => p.state === 'open').map((p) => ({ id: p.id, name: core.calls(p, c.me), plans: core.plans(p, c.me), agreements: core.sheet.inForce(p, c.me) })) }), file: (c, b) => core.file(c.actor, { connection_id: b.connection_id, plan: b.plan, topics: b.topics, entries: b.entries }),
     'let-out': (c, b) => ({ let_out: core.letOut(c.actor, b) }), 'take-back': (c, b) => ({ let_out: core.takeBack(c.actor, b.id) }),
     today: (c) => ({ ...core.actions(c.me), coming: core.changes(c.me, core.now()).coming }), changes: (c, b) => core.changes(c.me, Math.max(Number(b.since) || 0, core.now() - 90 * 86_400_000), b.connection_id ?? null),
     'sheet-change': (c, b) => { core.sheet.change(c.actor, { connection_id: b.connection_id, changes: b.changes, version: b.version, tone_checked: b.tone_checked }); return core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true); },
@@ -351,6 +353,7 @@ export function makeApp({ db, config, now, caller }) {
         const b = Buffer.from(r.html); res.writeHead(r.status, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp, 'content-length': b.length }); return res.end(req.method === 'HEAD' ? undefined : b);
       }
     }
+    if (get && path === '/version') return sendJson(res, 200, { version, source: config.source, ...built(), started_at: new Date(STARTED).toISOString(), database_step: db.get('PRAGMA user_version').user_version, tools: tools.TOOLS.length, tool_list: tools.stamp, events: EVENTS.length, repository: 'https://github.com/InfoSystemic/pearline', compare: 'git clone the repository and run: node src/build.mjs. It prints the same code as “source” here, if this server runs the published program.' });
     if (get && path === '/healthz') { db.get('SELECT 1 AS ok'); return sendJson(res, 200, { ok: true, version }); }
     if (get) {
       let page = pageFor(path); if (page === '/agent.html' && !/text\/html/.test(req.headers.accept ?? '')) page = '/agent.md'; // a program gets the plain text

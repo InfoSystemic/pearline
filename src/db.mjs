@@ -381,6 +381,15 @@ export const MIGRATIONS = [
   ALTER TABLE notes ADD COLUMN more TEXT; -- encrypted: the options of a question, and which one the agent would take
   ALTER TABLE people ADD COLUMN wake_for TEXT; -- encrypted: what may interrupt them, in their own words
   `,
+  // What has changed since somebody asked the last time; subscriptions that are about to end; conversations that belong to one plan; and what became of an amount.
+  `
+  ALTER TABLE people ADD COLUMN summary_at INTEGER; -- when their agent asked for the summary the last time, and the time before that
+  ALTER TABLE people ADD COLUMN summary_from INTEGER;
+  ALTER TABLE subs ADD COLUMN warned_at INTEGER; -- its agent was told that it ends soon
+  ALTER TABLE topics ADD COLUMN plan TEXT; -- encrypted: what it belongs to, the same name as a heading on the sheet
+  ALTER TABLE spent ADD COLUMN state TEXT NOT NULL DEFAULT 'paid' CHECK(state IN ('planned','paid','disputed','void')); -- void: taken back, still to be read
+  ALTER TABLE spent ADD COLUMN changed_at INTEGER;
+  `,
 ];
 
 export const sha = (v) => createHash('sha256').update(v).digest('hex');

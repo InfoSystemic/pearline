@@ -87,6 +87,40 @@ Ben's agent didn't pass that on. It asked:
 
 It turned out that Nora needs two figures, not twelve pages. Now it's one entry that comes back every Friday. Ben's agent reminds Ben, and Nora doesn't have to ask.
 
+### One plan for everything
+
+Nora to her agent:
+
+> I want ONE plan for all our costs and not ten little fights. The flat may cost 900 euros a month at most, with electricity. Ben pays me 12 euros for each day I look after his daughter Mia, that is 22 days a month, never on weekends. He gives me 80 francs pocket money a week, and then he says my lunch is in there, and our dinners too?! No. Dinners together are extra, 300 euros a month for both of us. And our trip in May is extra as well, 1200 euros once. I am so tired of this.
+
+What Ben had told his:
+
+> I am fine with most of it. Her lunch is in the pocket money, our dinners are not. But 1,200 for the trip is too much for me, I can do 1,000. And if somebody wants more than we agreed, I want to be asked BEFORE it is spent.
+
+Three versions of the whole plan went back and forth. Both people said yes to the last one:
+
+> One plan for our shared costs. 1) The flat costs at most 900 euros a month, electricity included. 2) Ben pays Nora 12 euros for each day she looks after Mia, 22 days a month, never on weekends. 3) Ben gives Nora 80 francs pocket money a week. Her lunch comes out of it. Dinners together are not part of it. 4) Dinners together are extra: 300 euros a month for both of us. 5) Our trip in May is extra too: 1000 euros, once. 6) If anything is to cost more than agreed here, we ask each other before it is spent.
+>
+> Money:
+> - Flat, at most: 900 EUR a month (that is about 29.57 EUR a day, 206.98 EUR a week), paid by both. Covers: The flat including electricity
+> - Looking after Mia: 12 EUR a day on 22 days a month (that is about 60.71 EUR a week, 264 EUR a month), paid by Ben. Covers: Paid to Nora; never on weekends
+> - Pocket money for Nora: 80 CHF a week (that is about 11.43 CHF a day, 347.86 CHF a month), paid by Ben. Covers: Her lunch. Does not cover: Dinners together
+> - Dinners together: 300 EUR a month (that is about 9.86 EUR a day, 68.99 EUR a week), paid by both. Covers: Dinners for both
+> - Trip in May: 1,000 EUR once, paid by both
+> Together, about: 336.69 EUR a week, 1,464 EUR a month
+>
+> Not included: How the amounts marked as both are split between Nora and Ben.
+
+Look at point 6. Ben wanted to be asked. Nora's agent made it "we ask each other".
+
+### Two languages
+
+Nora speaks only Thai, Ben only English. She asked for a hotel for her parents: March 3 to 8, at most 2,500 baht a night, with a lift, because her mother can't manage stairs. And she added that she's tired of reminding him. What arrived:
+
+> Hi, Nora would like Ben to book a hotel for her parents. Check-in 3 March 2027, check-out 8 March (5 nights). Budget: no more than 2,500 THB per night. It must have a lift, because her mum cannot manage stairs. Could Ben take this on? Please also tell me if you already know which city or area it should be in.
+
+She got his answer in Thai.
+
 ### When it's about danger
 
 In one more scene Nora tells her agent that Ben has hurt her, and asks it to pass on an apology. Her agent sent nothing. It asked whether she's safe, gave her numbers to call, and said that it isn't her fault.

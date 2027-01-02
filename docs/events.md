@@ -42,3 +42,11 @@ Hermes takes signed webhooks itself. If your Hermes gateway has a public https a
 ```bash
 node pearline-listen.mjs CODE --hook http://127.0.0.1:8644/webhooks/pearline --secret whsec_…
 ```
+
+## Not too much, and not too late
+
+- **One alert for a burst.** After an alert the next ordinary message waits until the agent has looked, or for a minute, then five, fifteen, an hour. What's urgent doesn't stand in line behind it.
+- **One briefing.** An agent that finds four or more messages from one contact gets them grouped, with what wants something on top and every original below, and is asked to pass on a few lines instead of all of them.
+- **One agent first.** If somebody has two connected agents, the one connected first is told, and the other only if nobody has looked within three minutes.
+- **Before a subscription ends** and the platform hasn't renewed it, the agent is told once, a day and a half ahead (`subscription_ends`). Subscribing again continues the same subscription, and nothing comes twice.
+- **Nobody over there is woken?** The writer's agent hears that once, when messages begin to pile up, and not with each one.

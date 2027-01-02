@@ -52,11 +52,11 @@ export const EVENTS = [
   },
   {
     name: 'status.changed', delivery: ['webhook'], inputSchema: filters,
-    description: 'Something else changed without a message: both people said yes to a proposal, or ended it; a conversation or a connection ended; the connected person left a private note for their agent on Pearline’s page; or something the connected person still has to do or decide should be brought up with them again (to_do_waiting, once a day at most, and before a deadline); or they are back from a rest, and things have come in the meantime (rest_is_over). When it arrives, call list_unread.',
-    payloadSchema: data({ change: { type: 'string', enum: ['agreed', 'not_agreed', 'conversation_ended', 'contact_ended', 'note_from_person', 'to_do_waiting', 'rest_is_over'] }, contact_id: str, conversation_id: str, changed_at: time }, ['change', 'changed_at']),
+    description: 'Something else changed without a message: both people said yes to a proposal, or ended it; a conversation or a connection ended; the connected person left a private note for their agent on Pearline’s page; or something the connected person still has to do or decide should be brought up with them again (to_do_waiting, once a day at most, and before a deadline); or they are back from a rest, and things have come in the meantime (rest_is_over); or what wakes you ends within a day and a half and has not been renewed (subscription_ends). When it arrives, call list_unread.',
+    payloadSchema: data({ change: { type: 'string', enum: ['agreed', 'not_agreed', 'conversation_ended', 'contact_ended', 'note_from_person', 'to_do_waiting', 'rest_is_over', 'subscription_ends'] }, contact_id: str, conversation_id: str, changed_at: time }, ['change', 'changed_at']),
   },
 ];
-const CHANGE = { contact: { ended: 'contact_ended' }, conversation: { stopped: 'conversation_ended', expired: 'conversation_ended' }, decision: { decided: 'agreed', ended: 'not_agreed', looking: 'not_agreed' }, owner: { open: 'note_from_person', let_out: 'note_from_person', note: 'note_from_person', sent_back: 'note_from_person', not_yet: 'note_from_person', go_on: 'note_from_person', todo: 'to_do_waiting', rested: 'rest_is_over' } };
+const CHANGE = { contact: { ended: 'contact_ended' }, conversation: { stopped: 'conversation_ended', expired: 'conversation_ended' }, decision: { decided: 'agreed', ended: 'not_agreed', looking: 'not_agreed' }, owner: { open: 'note_from_person', let_out: 'note_from_person', note: 'note_from_person', sent_back: 'note_from_person', not_yet: 'note_from_person', go_on: 'note_from_person', todo: 'to_do_waiting', rested: 'rest_is_over', renew: 'subscription_ends' } };
 const DECIDE = { acceptance: 'proposal_agreed', needs_people: 'people_have_to_talk', decision: 'decision_asked' };
 
 // ---- Calling an address that somebody else gave us ---------------------------------------------------------------
@@ -162,7 +162,7 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
       db.run(`INSERT INTO subs(id,person_id,agent_id,name,args,url,secret,until,done_no,verified_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET agent_id=excluded.agent_id, old_secret=CASE WHEN ? THEN subs.secret ELSE subs.old_secret END, old_until=CASE WHEN ? THEN ? ELSE subs.old_until END, secret=CASE WHEN ? THEN excluded.secret ELSE subs.secret END, until=excluded.until, done_no=excluded.done_no, active=1, tries=0, next_at=0, verified_at=MAX(subs.verified_at,excluded.verified_at)`,
       sid, me, actor.agent.id, type.name, words, row.url, row.secret, until, from, known ? known.verified_at : t, t, fresh && was ? 1 : 0, fresh && was ? 1 : 0, t + HOUR, fresh ? 1 : 0);
-      db.run('UPDATE subs SET each_one=? WHERE id=?', p.each === true ? 1 : 0, sid);
+      db.run('UPDATE subs SET each_one=?, warned_at=? WHERE id=?', p.each === true ? 1 : 0, until !== null && until - t < 3 * DAY ? 1 : null, sid); // who renews every few hours needs no word about it
       if (!was) core.trace(me, actor, 'subscribed', { event: type.name, host: new URL(url).host });
       tell(me, 'agents'); // the person's open page shows at once that their agent is told now
       setImmediate(() => kick(me));
@@ -203,13 +203,17 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
       ...(DECIDE[kind] ? { human_decision_required: { reason: DECIDE[kind], message_id: m.mid, ...where, required_at: at } } : {}),
     } };
   }
-  /** The next entry this subscription has not had yet. Entries that do not concern it are passed over. */
-  function next(x) {
+  /**
+   * The next entry this subscription has not had yet. Entries that do not concern it are passed over, and so is one that was told ahead of its turn because it was
+   * urgent. With `ahead`: the first urgent message among those that still wait.
+   */
+  function next(x, ahead = false) {
     const args = JSON.parse(x.args); let from = x.done_no;
     for (;;) {
       const rows = inbox.after(x.person_id, from, 200);
       for (const e of rows) {
         from = e.no; const d = e.what === 'message' && e.got_at && !x.each_one && (e.got_by === nameFor(x) || !first1(x)) ? null : describe(e); // this agent has it already, or another one of this person has: no second alert
+        if (ahead && !(e.what === 'message' && db.get('SELECT urgent FROM messages WHERE id=?', e.message_id)?.urgent)) continue; if (!x.each_one && e.what === 'message' && db.get('SELECT 1 AS x FROM rings WHERE event_id=? AND way=? AND ok_at IS NOT NULL', e.id, x.id)) continue;
         const data = d?.all[x.name]; if (!data || (args.contact_id && args.contact_id !== e.pair_id) || (args.conversation_id && args.conversation_id !== e.topic_id) || !mayWatch(x.person_id, data.change === 'contact_ended' || x.name === 'delivery.failed' ? {} : args)) continue;
         return { e, data, id: d.name === x.name ? e.id : `${e.id}-${x.name.split(/[._]/)[0]}` }; // one id for each event, also when two events stand for the same message
       }
@@ -242,9 +246,10 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
     if (busy.has(sid) || stopped) return; busy.add(sid);
     try {
       for (let x = db.get('SELECT * FROM subs WHERE id=?', sid); x && due(x) && !stopped; x = db.get('SELECT * FROM subs WHERE id=?', sid)) {
-        const n = next(x);
+        let n = next(x), early = false;
         if (!n.e) { if (n.upto > x.done_no) db.run('UPDATE subs SET done_no=MAX(done_no,?) WHERE id=?', n.upto, sid); return; }
-        const wait1 = Math.max(patience(x, n.e), first1(x) ? 0 : n.e.at + SECOND) - now(); if (wait1 > 0) { soon(sid, wait1); return; }
+        const wait1 = Math.max(patience(x, n.e), first1(x) ? 0 : n.e.at + SECOND) - now();
+        if (wait1 > 0) { const u = first1(x) ? next(x, true) : {}; if (!u.e) { soon(sid, wait1); return; } n = u; early = true; } // what is urgent does not stand in line
         const body = JSON.stringify(occurrence(n.e, x.name, n.data, n.id));
         const t0 = Date.now(); let r, reason = null; try { r = await send(x, n.id, body, 10_000); } catch (e) { reason = e.reason ?? 'connection_refused'; }
         if (stopped) return;
@@ -254,6 +259,7 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
         // 410 and 413 mean: not this one, and do not try again. Another refusal of one event is not repeated for ever either.
         const drop = !ok && r && ([410, 413].includes(r.status) || (r.status >= 400 && r.status < 500 && ![401, 403, 404, 408, 425, 429].includes(r.status) && x.tries >= 4));
         if (ok && n.e.what === 'message') calm.set(sid, { at: now(), n: (calm.get(sid)?.n ?? 0) + 1 });
+        if ((ok || !still) && early) { db.run('UPDATE subs SET tries=0, next_at=0, last_ok_at=?, last_error=NULL, failed_since=NULL WHERE id=?', now(), sid); continue; }
         if (ok || drop || !still) { db.run('UPDATE subs SET done_no=MAX(done_no,?), tries=0, next_at=0, last_ok_at=CASE WHEN ? THEN ? ELSE last_ok_at END, last_error=?, failed_since=CASE WHEN ? THEN NULL ELSE failed_since END WHERE id=?', n.e.no, ok ? 1 : 0, now(), ok ? null : reason, ok ? 1 : 0, sid); continue; }
         const wait = Math.max(WAIT[Math.min(x.tries, WAIT.length - 1)] * (0.8 + Math.random() * 0.4), Math.min((r?.retryAfter ?? 0) * 1000, DAY)), since = x.failed_since ?? now();
         db.run('UPDATE subs SET tries=tries+1, next_at=?, last_error=?, failed_since=?, active=? WHERE id=?', Math.round(now() + wait), reason, since, now() - since > DAY ? 0 : 1, sid); // after a day of silence we wait until the platform asks again
