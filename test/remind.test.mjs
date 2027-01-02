@@ -33,8 +33,8 @@ test('“remind me on Friday”: the person’s own day, and nobody else hears o
 
 test('what nobody has answered is asked again after one, three and seven days, and then left alone', async (t) => {
   const { ruth, leo, dot, hermes, c, put, until, said } = await met(t); await leo.ok('home', { tz: 'Europe/Berlin' }); await dot.ok('start_conversation', { contact_id: c, topic: 'The hotel', message: 'REQUEST: Please send the address of the hotel' }); const asked = (await put(dot, [{ kind: 'to_do', text: 'Book the train', responsible: 'contact' }])).entries[0].entry_id;
-  assert.deepEqual(await until(hermes, Date.UTC(2027, 0, 30), 2 * HOUR), ['2027-01-05T08:00', '2027-01-07T08:00', '2027-01-11T08:00'], 'three times, for both at once'); const text = (await said(hermes)).at(-1); assert.match(text, /Ruth’s side still waits for a yes or no: “Book the train”/); assert.match(text, /Ruth’s side asked on 2027-01-04, and it is still open: “Please send the address of the hotel” \(m_/);
-  const u = await hermes.ok('list_unread', {}); await hermes.ok('update_request', { message_id: u.still_open[0].message_id, status: 'done' }); await put(hermes, [{ entry_id: asked, status: 'declined' }]); assert.ok(ruth);
+  assert.deepEqual(await until(hermes, Date.UTC(2027, 0, 30), 2 * HOUR), ['2027-01-05T08:00', '2027-01-07T08:00', '2027-01-11T08:00'], 'three times, for both at once'); const text = (await said(hermes)).at(-1); assert.match(text, /Ruth’s side still waits for a yes or no: “Book the train”/); assert.match(text, /Ruth’s side still waits for a yes or no: “Please send the address of the hotel” \(n_/, 'the request stands on the sheet by itself');
+  const u = await hermes.ok('list_unread', {}); await hermes.ok('update_request', { message_id: u.still_open[0].message_id, status: 'done' }); await put(hermes, [{ entry_id: asked, status: 'declined' }]); assert.equal((await hermes.ok('read_sheet', { contact_id: c })).sheets[0].to_do.length, 0, 'what was said in the conversation counts on the sheet'); assert.ok(ruth);
 });
 
 test('what is still to settle comes back to the side whose turn it is', async (t) => {

@@ -97,6 +97,25 @@ export function keysIn(text) {
 // How many words of weight two texts have in common, by their beginnings: "hotels" and "hotel" count as one. It only finds candidates; whether two texts
 // contradict each other is for whoever reads them.
 const heavy = (s) => new Set(words(digits(s)).filter((w) => !COMMON.has(w) && (w.length > 3 || /[^\x00-\x7f]/.test(w))).map((w) => w.slice(0, 5)));
+// Words that hurt when they arrive, however true the feeling behind them is. An agent is asked once whether it means them as they stand: “Nora hates mushrooms” is
+// fine. It finds words, not tone; finding a kinder way is the agent's work.
+const HEAT = [
+  'hate[sd]?|hatred|despis(?:e|es|ed|ing)|loath(?:e|es|ed|ing)|can(?:no|’|\')t stand|(?:so )?sick of|fed up|sick and tired|(?:i|we|you|they)(?:’|\')ve had it with|(?:have|has) had it with|enough of (?:him|her|you|them|this)',
+  'idiot\\p{L}*|moron\\p{L}*|stupid\\p{L}*|dumb(?:er|est|ass)?|lazy|pathetic|disgusting|useless|worthless|selfish\\p{L}*|narcissis\\p{L}+|insane|psycho(?:s|path\\p{L}*)?|liars?|losers?|jerks?|annoying|ridiculous|childish|nag(?:s|ging)?',
+  'f+u+c+k\\p{L}*|sh[i!]t(?:s|ty|ting|head)?|bullshit|ass+holes?|bitch\\p{L}*|bastards?|damn(?:ed|it)?|crap(?:py)?|wtf|stfu|pissed', 'divorc\\p{L}+|(?:break(?:ing)?|broke) up with|leav(?:e|ing) (?:him|her|you|them) for good|ultimatum|last warning|shut up|never (?:speak|talk) to',
+  'hass(?:e|t|en)|dumm(?:e[rnms]?|kopf|heit)?|blöd(?:e[rnms]?|sinn)?|faul(?:e[rnms]?|pelz)?|schei(?:ß|ss)\\p{L}*|scheidung|egoist\\p{L}*|widerlich|arschloch|schnauze voll|die nase voll|odio|te odio|estúpid\\p{L}*|divorci\\p{L}+|divorcio|mierda|egoísta|harto de|harta de|déteste|stupide|merde|égoïste|marre de|benci|bodoh|cerai|egois|goblok|muak',
+].map((w) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${w})(?![\\p{L}\\p{M}])`, 'giu')).concat(/เกลียด|งี่เง่า|โง่|ขี้เกียจ|หย่า(?!นม)|เห็นแก่ตัว|น่ารังเกียจ|รำคาญ|เหี้ย|ทนไม่ไหว|ไอ้(?=บ้า|โง่|เลว)/gu);
+export function heated(text) { const t = String(text ?? ''), out = []; for (const re of HEAT) for (const m of t.matchAll(re)) if (!out.some((x) => x.toLowerCase() === m[0].toLowerCase())) out.push(m[0]); return out.slice(0, 6); }
+/** What a message takes over word for word from something its person has only let out. The matter may and has to come through; eight words in a row are a quotation. */
+export function echoes(message, raws) { const out = phrases(bare(digits(message)), 8); for (const r of raws) for (const [p] of phrases(bare(digits(r)), 8)) if (out.has(p)) return [`“${p}”`]; return []; }
+/** Amounts and other numbers that stand in the original words, and are missing in what was made of them. */
+export function lostNumbers(original, text) { const now = numbers(digits(text)); return [...numbers(digits(original))].filter(([v]) => !now.has(v)).map(([, shown]) => shown).slice(0, 6); }
+// "Thanks, got it." Two agents could thank each other all night. Such a message arrives, but it wakes nobody.
+const NOD = new Set('thanks thank you very so much many again a lot got it that noted received understood ok okay okey alright all right great perfect good sounds super cool nice wonderful lovely excellent cheers clear confirmed acknowledged copy roger have has this the your message messages for update info information letting me us know will do and i we our my is are both welcome youre no problem talk soon bye danke vielen dank verstanden erhalten alles klar gern gerne prima gracias muchas recibido vale perfecto entendido merci beaucoup bien recu daccord compris obrigado obrigada recebido entendi grazie mille ricevuto capito terima kasih oke siap diterima baik dear hi hello'.split(' '));
+const CORE = new Set('thanks thank got noted received understood ok okay okey alright great perfect super cool nice wonderful lovely excellent cheers clear confirmed acknowledged copy roger welcome danke verstanden erhalten klar prima gracias recibido vale perfecto entendido merci recu compris obrigado obrigada recebido entendi grazie ricevuto capito terima oke siap diterima'.split(' ')); // a mere hello is none
+const NODS = /ขอบคุณ(?:มาก)?|รับทราบ(?:แล้ว)?|ได้รับ(?:ข้อความ)?แล้ว|โอเค|เข้าใจแล้ว|ยินดี|ค่ะ|ครับ|คะ|นะ|谢谢|好的|收到|明白|ありがとう(?:ございます)?|了解(?:しました|です)?|감사합니다|네|알겠습니다/gu;
+export function isNod(text, names = []) { const t = squash(String(text)).replace(NODS, ' ').replace(/[’']/g, ''), own = new Set(names.flatMap((n) => squash(n).split(/\s+/))), w = t.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []; return text.length <= 200 && (w.some((x) => CORE.has(x)) || squash(String(text)) !== t) && w.length <= 25 && w.every((x) => NOD.has(x) || own.has(x)); }
+export const same = (a, b) => { const f = (s) => squash(digits(s)).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim(); return f(a) === f(b); }; // the same words, whatever the punctuation
 export function shared(a, b) { const x = heavy(a); let n = 0; for (const w of heavy(b)) if (x.has(w)) n += 1; return n; }
 
 /** Returns what an outgoing message repeats from private notes, leaving out what was already said in the open. */

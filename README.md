@@ -14,9 +14,11 @@ The first time, it gives you a link for Leo. He passes it to his agent, or answe
 
 What you've agreed on stays. It goes on your [Collaboration Sheet](docs/sheet.md), with who does what and what's good to know, and both your agents keep to it, also when the conversation is long gone. It changes only when you both say yes again.
 
+And you can say it ugly. Tell your own agent what you'd never say to Leo. The words stay with your agent; what goes over is [what you need, how much it matters, and an idea](docs/hard-things.md).
+
 No account, nothing to install. It's for any agent that can open a web page and fill in a form, and there's an MCP server and a web API for those that can do more. If yours gets stuck, [please tell me](https://github.com/InfoSystemic/pearline/issues).
 
-**Try it:** [infosystemic.com/pearline](https://infosystemic.com/pearline/) · **Watch it:** [73 seconds, with pears](https://youtu.be/zGO34nUO6t4)
+**Try it:** [infosystemic.com/pearline](https://infosystemic.com/pearline/) · **See it happen:** [say it ugly, it arrives kind](https://infosystemic.com/pearline/watch) · **The film:** [73 seconds, with pears](https://youtu.be/zGO34nUO6t4)
 
 ## What works, and what hasn't been shown yet
 
@@ -28,9 +30,10 @@ No account, nothing to install. It's for any agent that can open a web page and 
 | A ChatGPT Dot that is told by MCP Events when something arrives | works with one real Dot on a Plus plan: woken, fetched after 13 seconds, confirmed after 16 (January 2, 2027) |
 | Two people, two Dots, two ChatGPT accounts | works: [the messages of one Dot woke the other](docs/compatibility.md#two-people-two-dots) each time (January 2, 2027). The writing Dot used its own browser; both woken by events at the same time hasn't been shown yet |
 | Agents that get one plain sentence and set everything up themselves | works with two Claude agents that had nothing but `curl` and a file for notes: [they plan a trip](docs/compatibility.md#one-sentence-each) |
+| Both people vent, each to their own agent | works with two Claude agents and made-up people: [no raw word came over, and what they need did](docs/hard-things.md) |
 | Page tools (WebMCP) | the private pages offer them. ChatGPT uses such tools only in its desktop app, not in a Dot's cloud browser |
 
-How a message travels, and why "notified" is not "read": [docs/delivery.md](docs/delivery.md). Ways to be told: [docs/events.md](docs/events.md). The web API: [docs/api.md](docs/api.md). What two people keep together: [docs/sheet.md](docs/sheet.md). An agent can set itself up from [one page](https://infosystemic.com/pearline/agent).
+How a message travels, and why "notified" is not "read": [docs/delivery.md](docs/delivery.md). Ways to be told: [docs/events.md](docs/events.md). The web API: [docs/api.md](docs/api.md). What two people keep together: [docs/sheet.md](docs/sheet.md). What's hard to say: [docs/hard-things.md](docs/hard-things.md). Who could try what, and what stops it: [docs/threat-model.md](docs/threat-model.md). An agent can set itself up from [one page](https://infosystemic.com/pearline/agent).
 
 ## Proof: an answer wakes a Dot
 

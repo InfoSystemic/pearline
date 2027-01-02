@@ -339,6 +339,48 @@ export const MIGRATIONS = [
   CREATE INDEX sheet_pair ON sheet(pair_id, state);
   CREATE INDEX sheet_root ON sheet(root) WHERE root IS NOT NULL;
   `,
+  // Messages become responsibilities. A plain message is not done with before somebody has said what it means for their side; a request stands on the sheet at once.
+  `
+  ALTER TABLE events ADD COLUMN sorted_at INTEGER; -- somebody on this side has said what this message means, or it says so itself
+  UPDATE events SET sorted_at=at WHERE NOT (what='message' AND at>CAST(strftime('%s','now') AS INTEGER)*1000-1209600000 AND message_id IN (SELECT id FROM messages WHERE kind='message' AND type IS NULL AND state='sent'));
+  CREATE INDEX events_unsorted ON events(person_id, no) WHERE sorted_at IS NULL;
+  ALTER TABLE sheet ADD COLUMN mid TEXT; -- the message it comes from, and which of the things in it this is: 1, 2, 3 ...
+  ALTER TABLE sheet ADD COLUMN item INTEGER;
+  ALTER TABLE sheet ADD COLUMN extra TEXT; -- encrypted: urgent, under which condition, after what, who says so, the original words, how it ended
+  CREATE UNIQUE INDEX sheet_mid ON sheet(mid, item) WHERE mid IS NOT NULL;
+  ALTER TABLE people ADD COLUMN quiet_from TEXT; -- quiet hours, such as 22:00 and 08:00, where this person lives
+  ALTER TABLE people ADD COLUMN quiet_to TEXT;
+  ALTER TABLE people ADD COLUMN rest_until INTEGER; -- “I am resting”: until then only what is urgent
+  INSERT INTO sheet(eid,pair_id,kind,part,body,who,state,asked_by,topic_id,mid,item,made_by,made_agent,changed_by,changed_agent,created_at,changed_at,rev)
+    SELECT 'n_' || lower(hex(randomblob(7))), p.id, 'todo', t.title, m.body, CASE WHEN m.person_id=p.a THEN p.b ELSE p.a END, 'open', m.person_id, t.id, m.mid, 1, m.person_id, m.agent_name, m.person_id, m.agent_name, m.sent_at, m.sent_at, p.sheet_rev+1
+    FROM messages m JOIN topics t ON t.id=m.topic_id JOIN pairs p ON p.id=t.pair_id WHERE m.type='request' AND m.point='open' AND m.state='sent' AND m.fixed_by IS NULL AND p.state='open' AND t.state IN ('talking','people','suggested');
+  UPDATE pairs SET sheet_rev=sheet_rev+1 WHERE id IN (SELECT pair_id FROM sheet WHERE mid IS NOT NULL);
+  `,
+  // Attention: a digest after quiet hours, and programs that want every single event.
+  `
+  ALTER TABLE people ADD COLUMN digest_at INTEGER; -- something came while this person was resting: then their agent is woken once for all of it
+  ALTER TABLE subs ADD COLUMN each_one INTEGER NOT NULL DEFAULT 0; -- a program of somebody's own: told of everything at once, never gathered
+  CREATE INDEX people_digest ON people(digest_at) WHERE digest_at IS NOT NULL;
+  `,
+  // What a person lets out, for their own agent only; money that counts towards what both have agreed on; and questions with options.
+  `
+  CREATE TABLE let_out(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, lid TEXT NOT NULL UNIQUE, -- the agent brings over what they need, never these words. Deleted a day after it has read them
+    person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, pair_id TEXT NOT NULL REFERENCES pairs(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER -- encrypted
+  ) STRICT;
+  CREATE INDEX let_out_person ON let_out(person_id, pair_id);
+  CREATE TABLE spent(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, sid TEXT NOT NULL UNIQUE,
+    pair_id TEXT NOT NULL REFERENCES pairs(id) ON DELETE CASCADE, root TEXT NOT NULL, -- the agreement it counts towards, in all its versions
+    body TEXT NOT NULL, day TEXT NOT NULL, -- encrypted: for what, how much, what it was
+    made_by TEXT NOT NULL, made_agent TEXT, created_at INTEGER NOT NULL, ok_by TEXT, ok_at INTEGER -- ok: the other side says that it has arrived
+  ) STRICT;
+  CREATE INDEX spent_root ON spent(root, day);
+  CREATE INDEX spent_pair ON spent(pair_id);
+  ALTER TABLE notes ADD COLUMN more TEXT; -- encrypted: the options of a question, and which one the agent would take
+  ALTER TABLE people ADD COLUMN wake_for TEXT; -- encrypted: what may interrupt them, in their own words
+  `,
 ];
 
 export const sha = (v) => createHash('sha256').update(v).digest('hex');

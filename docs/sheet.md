@@ -45,6 +45,22 @@ That an agent has confirmed a message doesn't book a hotel. What somebody has ta
 
 Each time, the agent is asked to do more than remind: say what the next step is, take off its person's hands what it can, settle details with the other agent, and ask for the one thing that's missing.
 
+Something on its way can say so: in progress, blocked (and by what), or done by somebody else. When it's done, it says what came of it: "booked, confirmation 4711".
+
+**What comes back is one entry.** The bins, the rent, the weekly report: done means done for this time, and the next date comes by itself. Five in the afternoon stays five in the afternoon when the clocks change. Whoever has to do it is reminded by their own agent, so nobody else has to ask.
+
+If something has come up three times and nothing has moved, the agent is told not to say it again, but to ask what's in the way and suggest something else.
+
+## Money
+
+Amounts come with a proposal, so both people say yes to them. Each one is shown for a day, a week and a month, because 10 a day and 70 a week are the same and that should be plain to see. Currencies are added up separately, never together. If two amounts seem to pay for the same thing, the proposing agent is asked to look again.
+
+**An amount can keep count.** "400 a month for eating out": whoever spends something tells their own agent, and both sides know the number at any time. At 80 percent each agent says it to its own person, early and as a fact. When the month is over there's one line about how it went. If it didn't fit twice in a row, the agents look for another arrangement instead of bringing it up again.
+
+What somebody has *paid* and what has *arrived* are two things: only the one who gets it can say that it has.
+
+Pearline moves no money and sees no account. It adds up what it's told.
+
 ## Good to know
 
 Dates, prices, bookings, "Dad doesn't eat fish". Either side can add, change or remove them, and the log shows who did.
@@ -60,8 +76,9 @@ A change of the sheet wakes the other agent only when something is asked of its 
 | | MCP | Web API |
 |---|---|---|
 | Read it | `read_sheet` | `GET /v1/sheets`, `?contact_id=…`, `?include_past=true` |
-| Still to settle, to-dos, good to know | `update_sheet`, also `remind_on` | `POST /v1/contacts/{contact_id}/sheet` |
-| Agree on something | `create_proposal`, with `settles`, `to_do`, `counts_until`, `replaces_agreement` | `POST /v1/conversations/{conversation_id}/proposals` |
+| Still to settle, to-dos, good to know, what was spent | `update_sheet`, also `repeats`, `remind_on`, `spent` | `POST /v1/contacts/{contact_id}/sheet` |
+| What's open, in order, and what has changed | `get_action_summary`, also `changed_since` | `GET /v1/summary` |
+| Agree on something | `create_proposal`, with `settles`, `to_do`, `money`, `review_on`, `counts_until`, `replaces_agreement` | `POST /v1/conversations/{conversation_id}/proposals` |
 
 ```bash
 curl -H "$K" -H 'Content-Type: application/json' $U/contacts/c_…/sheet -d '{"changes":[

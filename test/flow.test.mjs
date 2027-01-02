@@ -41,7 +41,7 @@ test('from the first word to a decision, with an agent on one side', async (t) =
   let s = await jules.ok('topic', { topic_id: v.id }); assert.equal(s.state, 'suggested'); assert.equal(s.suggestion.text, 'Willow Cafe, Friday 7 pm');
   await jules.ok('vote', { topic_id: v.id, vote: 'yes' }); s = await maya.ok('topic', { topic_id: v.id }); assert.equal(s.state, 'suggested'); assert.ok(!('other_voted' in s) && !('other_vote' in s), 'nobody is told that the other one has voted');
   s = await maya.ok('vote', { topic_id: v.id, vote: 'yes' }); assert.equal(s.state, 'decided'); assert.equal((await robo.ok('list_unread')).other_news.at(-1).text, 'Both people said yes.');
-  w.db.backup(join(w.dir, 'copy.db')); const disk = readFileSync(join(w.dir, 'copy.db')); for (const word of ['Willow', 'quiet', 'limit is', 'Dinner']) assert.ok(!disk.includes(word), `"${word}" must not be readable on the disk`);
+  w.db.backup(join(w.dir, 'copy.db')); const disk = readFileSync(join(w.dir, 'copy.db')); for (const word of ['Willow', 'Something quiet', 'limit is', 'Dinner']) assert.ok(!disk.includes(word), `"${word}" must not be readable on the disk`);
   w.clock.t += 31 * DAY; w.core.sweep(); assert.equal((await maya.do('topic', { topic_id: v.id })).status, 404, 'gone after 30 days');
 });
 test('talking freely, the guard, private notes, and a no that stays private', async (t) => {

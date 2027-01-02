@@ -7,7 +7,7 @@
 // Several things are for people only: sending a held draft, giving an agent free rein, saying who somebody really is, voting, and deleting.
 import { EventEmitter } from 'node:events';
 import { easySecret, newId, sha } from './db.mjs';
-import { keysIn, privateHits } from './guard.mjs';
+import { echoes, heated, isNod, keysIn, privateHits } from './guard.mjs';
 import { makeInbox } from './inbox.mjs';
 import { makeRemind } from './remind.mjs';
 import { makeSheet } from './sheet.mjs';
@@ -126,7 +126,7 @@ export function makeCore({ db, config, now = Date.now }) {
       id: p.id, state: p.state, i_invited: mine, name, calls_themself: own && plain(own) !== plain(name) ? own : undefined,
       quick: !!p.quick, invited_as: mine ? p.invite_name : undefined, words: p.b ? checkWords(p.id) : undefined, sure: !!p[`${half(p, me)}_sure_at`],
       opened_at: p.opened_at, closed_at: p.closed_at ?? undefined, ended_by_me: p.state === 'closed' ? p.closed_by === me : undefined, invite_until: p.state === 'invited' ? p.invite_until : undefined,
-      has_agent: r?.has_agent, last_here: r ? r.last_here : undefined, woken_by: r ? r.by : undefined, reach: r?.text,
+      missing: p.state !== 'open' || !other ? undefined : !r.has_agent ? 'agent' : !r.by ? 'wake' : undefined, has_agent: r?.has_agent, last_here: r ? r.last_here : undefined, woken_by: r ? r.by : undefined, reach: r?.text,
       free: d.free, starts: d.starts, muted: quiet(p, me), created_at: p.created_at, test: other && person(other)?.email?.startsWith('test:') ? true : undefined, // the sender of a wake-up test, gone after an hour
     };
   }
@@ -200,9 +200,10 @@ export function makeCore({ db, config, now = Date.now }) {
     db.run('INSERT INTO sides(topic_id,person_id,free) VALUES(?,?,?)', id, newcomer, free ? 1 : 0);
     db.run("UPDATE topics SET pair_id=?, state=CASE WHEN state='expired' THEN 'talking' ELSE state END, ended_at=NULL, updated_at=?, expires_at=? WHERE id=?", p.id, now(), now() + IDLE, id);
     if (t.state === 'draft') return;
-    for (const m of waiting) { post(newcomer, 'message', { pair: p.id, topic: id, message: m.id }); remind.watchMessage(messageRow(m.id), newcomer); }
+    for (const w of waiting) { const m = messageRow(w.id); post(newcomer, 'message', { pair: p.id, topic: id, message: m.id, sort: isPlain(m) }); if (m.type === 'request' && m.point === 'open') sheet.fromRequest(topicOf(id, m.person_id), m); remind.watchMessage(m, newcomer); }
     if (!waiting.length) post(newcomer, 'conversation', { detail: 'new', pair: p.id, topic: id });
   }
+  const isPlain = (m) => m.kind === 'message' && !m.type; // it does not say itself what it is
   const between = (x, y) => db.get("SELECT * FROM pairs WHERE state IN ('joined','open') AND ((a=? AND b=?) OR (a=? AND b=?))", x, y, y, x);
   /** Somebody takes up an invitation: the person, or their agent to whom they gave the link. That is their yes to the connection. */
   function acceptInvite(actor, token) {
@@ -431,9 +432,12 @@ export function makeCore({ db, config, now = Date.now }) {
     // Only what this side has said itself counts as known. Otherwise the other side could list numbers until one fits.
     // The two names are no secret between the two, even when a secret is about the other person.
     const openTexts = [nameOf(me), t.other === NOBODY ? '' : nameOf(t.other), t.otherName, ...(t.starter === me ? [db.open(t.title), db.open(t.goal)] : []), ...sentOf(t).filter((m) => m.person_id === me).map((m) => db.open(m.body))];
-    return privateHits(body, secretsOf(t, me, agentId), openTexts);
+    return [...privateHits(body, secretsOf(t, me, agentId), openTexts), ...echoes(body, db.all('SELECT body FROM let_out WHERE person_id=?', me).map((r) => db.open(r.body)))];
   }
   const noKeys = (text, me) => { const k = keysIn(text); if (me && [...text.toLowerCase().matchAll(/\b[a-z2-9]{5}-[a-z2-9]{5}\b/g)].some((m) => [slotNow(), slotNow() - 1].some((s) => codeIn(me, s) === m[0]))) k.push('a sign-in code'); need(!k.length, `Not sent: it contains ${k.join(' and ')}. Pearline does not carry passwords, keys, card or ID numbers, or addresses that open somebody’s page. Leave it out, or let the two people tell each other.`, 409, 'not_for_messages'); };
+
+  /** Words that would hurt are stopped once, whoever writes them: an agent finds a better way, a person is asked whether they mean it. */
+  const gentle = (actor, input, ...texts) => { if (input.tone_checked === true) return; const h = heated(texts.filter((x) => typeof x === 'string').join('\n')); need(!h.length, actor.agent ? `Not sent: this would hurt when it arrives (${h.join(', ')}). Say what your person needs and how much it matters to them, true but kind, and leave out the anger. Do not say that you have softened it, and do not make up a nicer story. If the words are meant as they stand (“Nora hates mushrooms”), send it again with tone_checked: true.` : `This would arrive exactly as you wrote it: ${h.join(', ')}. Your agent could say it in a kinder way.`, 409, 'tone', { words: h }); };
 
   // ---- Writing ---------------------------------------------------------------------------------------------
 
@@ -497,27 +501,30 @@ export function makeCore({ db, config, now = Date.now }) {
       else if (m.kind === 'accept') { setDeal(t, null, m.about); setState(t, 'suggested'); }
       else if (m.kind === 'handoff') setState(t, 'people');
       else if (m.kind === 'resolved') { db.run("UPDATE messages SET point='done' WHERE topic_id=? AND point='open'", t.id); setState(t, 'resolved'); }
-      else if (m.kind === 'mark') { db.run('UPDATE messages SET point=? WHERE id=?', m.how, m.about); inbox.done(me, 'answer', m.agent_name ?? 'in person', { messages: [m.about] }); }
+      else if (m.kind === 'mark') { db.run('UPDATE messages SET point=? WHERE id=?', m.how, m.about); sheet.follow(about.mid, m.how, me, m.agent_name); inbox.done(me, 'answer', m.agent_name ?? 'in person', { messages: [m.about] }); }
       if (m.how === 'corrects') db.run('UPDATE messages SET fixed_by=?, point=NULL WHERE id=?', id, m.about);
       if (m.kind === 'message' && !only) {
         if (['request', 'question', 'decision'].includes(m.type)) db.run("UPDATE messages SET point='open' WHERE id=?", id);
-        // An answer settles the questions this side had received; a request stays open until somebody says what became of it.
-        if (m.how !== 'corrects') db.run("UPDATE messages SET point='done' WHERE topic_id=? AND person_id<>? AND type='question' AND point='open' AND seq<? AND id IN (SELECT message_id FROM events WHERE person_id=? AND (got_at IS NOT NULL OR seen_at IS NOT NULL))", t.id, me, t.seq, me);
+        // Writing something is no answer to everything that was asked. A question is settled by the message that names it, or when somebody says so.
+        if (about && m.how === 're' && about.type === 'question' && about.person_id !== me) db.run("UPDATE messages SET point='done' WHERE id=? AND point='open'", about.id);
         if (['people', 'resolved', 'declined'].includes(t.state)) setState(t, 'talking');
       }
       if (about && m.how === 'corrects' && t.offer === about.id) setDeal(t, null, null); // a proposal that is corrected is off the table
+      if (m.type === 'request' && peer !== NOBODY && t.pair.state === 'open') sheet.fromRequest(t, m, m.how === 'corrects' ? about : null);
+      // A mere thank-you wakes nobody, unless it could be the answer to something the other side has asked here.
+      const nod = m.kind === 'message' && (!m.type || m.type === 'fyi') && !x.ops && !!m.agent_name && !m.about && !m.urgent && isNod(db.open(m.body), [nameOf(me), peer === NOBODY ? '' : nameOf(peer)]) && !db.get("SELECT 1 AS x FROM messages WHERE topic_id=? AND person_id=? AND state='sent' AND ((point='open' AND fixed_by IS NULL) OR kind='proposal')", t.id, peer) && !db.get("SELECT 1 AS x FROM sheet WHERE topic_id=? AND state='open' AND who=? AND asked_by=?", t.id, me, peer);
+      post(peer, 'message', { detail: x.quiet || nod ? 'quiet' : null, pair: t.pair_id, topic: t.id, message: id, sort: isPlain(m) && !nod }); if (!x.quiet && !nod && peer !== NOBODY) remind.later(peer);
       if (m.kind === 'message') remind.watchMessage(m, peer);
-      post(peer, 'message', { detail: x.quiet ? 'quiet' : null, pair: t.pair_id, topic: t.id, message: id });
       const what = { suggested: 'suggested', people: 'people', resolved: 'resolved' }[t.state] ?? 'reply';
-      tell(peer, x.quiet ? 'note' : m.kind === 'message' || m.kind === 'mark' ? 'reply' : what, { topic: t.id, who: peer === NOBODY ? '' : calls(t.pair, peer), type: m.type, urgent: !!m.urgent });
+      tell(peer, x.quiet || nod ? 'note' : m.kind === 'message' || m.kind === 'mark' ? 'reply' : what, { topic: t.id, who: peer === NOBODY ? '' : calls(t.pair, peer), type: m.type, urgent: !!m.urgent });
       tell(me, what === 'reply' ? 'sent' : what, { topic: t.id, who: t.otherName });
     });
   }
 
   // What belongs to us in the details of a message, and is not for showing.
   const moreOf = (m) => { const x = m.more ? JSON.parse(db.open(m.more)) : {}, { sheet: ops, quiet: q, said, deal, ...rest } = x; return { ops, quiet: !!q, said: !!said, deal, rest: Object.keys(rest).length ? rest : undefined }; };
-  const remind = makeRemind({ db, now, act, inbox, need, calls, quiet, otherOf, turn: (...x) => sheet.turnOf(...x) });
-  const sheet = makeSheet({ remind, db, now, act, need, text, optional, oneLine, pairOf, otherOf, calls, nameOf, defaults, topicOf, canWrite: (t) => canWrite(t), write, humanOnly, trace });
+  const remind = makeRemind({ db, now, act, inbox, need, calls, quiet, otherOf, turn: (...x) => sheet.turnOf(...x), watch: (...x) => sheet.watch(...x) });
+  const sheet = makeSheet({ remind, gentle, db, now, act, need, text, optional, oneLine, pairOf, otherOf, calls, nameOf, defaults, topicOf, canWrite: (t) => canWrite(t), write, humanOnly, trace });
 
   const canWrite = (t) => {
     need(t.pair.state !== 'closed', 'This connection was ended. Nothing can be written here anymore.', 409, 'not_connected');
@@ -528,7 +535,7 @@ export function makeCore({ db, config, now = Date.now }) {
   function start(actor, input) {
     const me = actor.me, goal = text(input.goal, 1000, 'What it is about'), title = input.title === undefined || input.title === null ? shortTitle(goal) : oneLine(input.title, 80, 'The title');
     const first = optional(input.first_message, 4000, 'The message'), wishes = optional(input.wishes, 2000, 'The wishes'), hidden = optional(input.secret, 2000, 'The secret'), key = optional(input.key, 200, 'The key');
-    noKeys(`${title}\n${goal}`, me);
+    noKeys(`${title}\n${goal}`, me); gentle(actor, input, title, goal, first, input.happened, input.context, input.words);
     return act((tell, post) => {
       const pid = input.connection_id ?? null, same = key && db.get('SELECT id FROM topics WHERE starter=? AND idem=?', me, sha(key));
       // A start that was sent twice is one conversation.
@@ -559,7 +566,7 @@ export function makeCore({ db, config, now = Date.now }) {
   function messagesFrom(input) {
     const kind = input.kind ?? 'message', body = text(input.text, 4000, 'The message'), key = optional(input.key, 200, 'The key') ?? undefined;
     need(!input.type || TYPES.includes(input.type), 'Unknown type of message.');
-    const parts = kind === 'message' && !input.type ? split(body) : [{ text: body }];
+    const pieces = kind === 'message' ? split(body) : [], parts = pieces.some((x) => x.type) ? pieces : [{ text: body }]; // what stands in the text itself goes before what was ticked for all of it
     return parts.map((x) => ({ kind, body: x.text, type: x.type ?? input.type ?? null, urgent: x.urgent ?? input.urgent === true, more: detailsOf(parts.length > 1 ? x : { ...input, ...x }), key, replaces: input.replaces === true }));
   }
 
@@ -568,7 +575,7 @@ export function makeCore({ db, config, now = Date.now }) {
     const me = actor.me, kind = input.kind ?? 'message';
     need(KINDS.includes(kind), 'Unknown kind of message.');
     return act(() => {
-      const t = topicOf(input.topic_id, me); canWrite(t);
+      const t = topicOf(input.topic_id, me); canWrite(t); gentle(actor, input, input.text, ...(input.todo ?? []).map((x) => x.text), input.happened, input.context, input.words, input.exceptions, input.not_included);
       let list;
       if (kind === 'accept') {
         // A retry of a yes that already went through is no mistake.
@@ -668,16 +675,36 @@ export function makeCore({ db, config, now = Date.now }) {
     });
   }
 
+  /** What a person needs to decide at a glance: two to four options and what sets them apart, which one their agent would take and why, what it knows that from, and what is not known. */
+  function packet(x) {
+    if (!x.options?.length) return null; need(x.options.length >= 2 && x.options.length <= 4, 'Give two to four options.');
+    const options = x.options.map((o) => ({ name: oneLine(o.name, 120, 'The name of the option'), means: optional(o.means, 500, 'What it means') ?? undefined, cost: optional(o.cost, 120, 'What it costs') ?? undefined })), pick = x.recommend === undefined || x.recommend === null ? null : options.findIndex((o) => plain(o.name) === plain(x.recommend)); need(new Set(options.map((o) => plain(o.name))).size === options.length, 'Two options have the same name.'); need(pick !== -1, 'recommend has to be the name of one of the options.');
+    return { options, ...(pick === null ? {} : { pick }), because: optional(x.because, 500, 'The reason') ?? undefined, facts: optional(x.facts, 1000, 'What it is based on') ?? undefined, unsure: optional(x.unsure, 500, 'What is not known') ?? undefined, allows: optional(x.allows, 300, 'What the answer allows') ?? undefined };
+  }
+  /**
+   * A person lets something out, the way they feel it, for their own agent only. It brings over what they need and how much it matters, and never these words. They
+   * are in no conversation and on no sheet, and they are deleted a day after the agent has read them.
+   */
+  function letOut(actor, input) {
+    humanOnly(actor);
+    return act((tell, post) => {
+      const me = actor.me, p = input.topic_id ? topicOf(input.topic_id, me).pair : pairOf(input.connection_id, me), body = text(input.text, 4000, 'What you want to let out');
+      need(p.state === 'open', 'You are not connected with this person.', 409, 'not_connected'); need(agentsOf(me).length + desksOf(me).length > 0, 'Only your own agent would read this, and it is not connected yet.', 409, 'no_agent'); limit(`note:${me}`, 300, DAY);
+      db.run('INSERT INTO let_out(lid,person_id,pair_id,body,created_at) VALUES(?,?,?,?,?)', newId('l'), me, p.id, db.seal(body), now()); post(me, 'owner', { detail: 'let_out', pair: p.id }); tell(me, 'note', {}); return letOuts(me, p.id);
+    });
+  }
+  const letOuts = (me, pair, read = false) => { const rows = db.all('SELECT * FROM let_out WHERE person_id=? AND pair_id=? ORDER BY id', me, pair); if (read) db.run('UPDATE let_out SET read_at=? WHERE person_id=? AND pair_id=? AND read_at IS NULL', now(), me, pair); return rows.map((r) => ({ id: r.lid, text: db.open(r.body), at: r.created_at, read_at: r.read_at ?? undefined })); };
+  const takeBack = (actor, id) => { humanOnly(actor); return act((tell) => { const r = db.get('SELECT * FROM let_out WHERE lid=? AND person_id=?', String(id), actor.me); need(r, 'This is gone already.', 404, 'not_found'); db.run('DELETE FROM let_out WHERE id=?', r.id); tell(actor.me, 'note', {}); return letOuts(actor.me, r.pair_id); }); };
   function note(actor, input) {
     const body = text(input.text, 1000, actor.agent ? 'The question' : 'The note');
     return act((tell, post) => {
       const me = actor.me, t = topicOf(input.topic_id, me);
       need(!SHUT[t.state] || t.state === 'draft', SHUT[t.state], 409, 'closed');
-      limit(`note:${me}`, 300, DAY);
+      limit(`note:${me}`, 300, DAY); const more = actor.agent ? packet(input) : null;
       const last = lane(t, me).at(-1); if (actor.agent && last?.kind === 'question' && last.agent_name === actor.agent.name && db.open(last.body) === body) return topicView(t, me); // asked twice is asked once
       need(db.get('SELECT COUNT(*) AS n FROM notes WHERE topic_id=? AND person_id=?', t.id, me).n < 60, 'There are 60 notes on this conversation already.', 409);
-      db.run('INSERT INTO notes(topic_id,person_id,agent_name,kind,body,tick,created_at) VALUES(?,?,?,?,?,?,?)',
-        t.id, me, actor.agent?.name ?? null, actor.agent ? 'question' : input.secret === true ? 'secret' : 'note', db.seal(body), bump(t), now());
+      db.run('INSERT INTO notes(topic_id,person_id,agent_name,kind,body,tick,created_at,more) VALUES(?,?,?,?,?,?,?,?)',
+        t.id, me, actor.agent?.name ?? null, actor.agent ? 'question' : input.secret === true ? 'secret' : 'note', db.seal(body), bump(t), now(), more ? db.seal(JSON.stringify(more)) : null);
       if (!actor.agent && input.remember === true && body.length <= 300) aboutAdd(actor, { text: body.replace(/\s+/g, ' '), secret: input.secret === true });
       if (!actor.agent) post(me, 'owner', { detail: 'note', pair: t.pair_id, topic: t.id }); // the agent learns that there is something new from its person
       tell(me, actor.agent ? 'question' : 'note', { topic: t.id });
@@ -747,7 +774,15 @@ export function makeCore({ db, config, now = Date.now }) {
     humanOnly(actor);
     return act(() => {
       const p = pairOf(input.connection_id, actor.me), q = sheet.agenda(p, actor.me).find((e) => e.id === input.entry_id); need(q, 'This is not open anymore.', 409, 'changed'); const body = text(input.text, 3000, 'The suggestion');
-      const t = start(actor, { connection_id: p.id, goal: `Settling this: ${q.text}`, title: oneLine(shortTitle(q.text), 80, 'The title') }); return reply(actor, { topic_id: t.id, kind: 'proposal', text: body, settles: q.id }).topic;
+      const t = start(actor, { connection_id: p.id, goal: `Settling this: ${q.text}`, title: oneLine(shortTitle(q.text), 80, 'The title'), tone_checked: true }); return reply(actor, { topic_id: t.id, kind: 'proposal', text: body, settles: q.id, tone_checked: input.tone_checked }).topic;
+    });
+  }
+  /** A person proposes an amount that both want to keep. It is counted as soon as both have said yes. */
+  function budget(actor, input) {
+    humanOnly(actor);
+    return act(() => {
+      const p = pairOf(input.connection_id, actor.me), what = oneLine(input.for, 120, 'What the budget is for'), t = start(actor, { connection_id: p.id, goal: `A budget for both: ${what}`, title: oneLine(shortTitle(what), 80, 'The title'), tone_checked: input.tone_checked });
+      return reply(actor, { topic_id: t.id, kind: 'proposal', text: `We keep an eye on what we spend on this: ${what}.`, tone_checked: input.tone_checked, money: [{ for: what, amount: input.amount, currency: input.currency, every: input.every, by: 'both', count: true }] }).topic;
     });
   }
   /** A person writes the next version of an agreement themselves. It goes the same way as every proposal: the other side looks at it, then both decide. */
@@ -755,9 +790,9 @@ export function makeCore({ db, config, now = Date.now }) {
     humanOnly(actor);
     return act(() => {
       const me = actor.me, p = pairOf(input.connection_id, me), old = sheet.inForce(p, me).find((e) => e.id === input.entry_id); need(old, 'This agreement is not on the sheet anymore.', 409, 'changed');
-      const body = text(input.text, 3000, 'The new version'); need(body !== old.text, 'This is the version you have agreed on already. Change something first.');
-      const t = start(actor, { connection_id: p.id, goal: `A new version of what we agreed on: ${old.text.slice(0, 800)}`, title: oneLine(old.heading ?? shortTitle(old.text), 80, 'The title') });
-      return reply(actor, { topic_id: t.id, kind: 'proposal', text: body, replaces: old.id }).topic;
+      const body = text(input.text, 3000, 'The new version'), rows = (input.money ?? old.money ?? []).map((m) => ({ for: m.for, amount: Number(m.amount), currency: m.currency, every: m.every, by: m.by, covers: m.covers, count: m.counted ?? m.count })), plain1 = (list) => JSON.stringify(list.map((m) => [m.for, Number(m.amount), m.currency, m.every, m.by])); need(body !== (old.words ?? old.text) || plain1(rows) !== plain1(old.money ?? []), 'This is the version you have agreed on already. Change something first.');
+      const t = start(actor, { connection_id: p.id, goal: `A new version of what we agreed on: ${old.text.slice(0, 800)}`, title: oneLine(old.heading ?? shortTitle(old.text), 80, 'The title'), tone_checked: true });
+      return reply(actor, { topic_id: t.id, kind: 'proposal', text: body, replaces: old.id, tone_checked: input.tone_checked, money: rows, not_included: old.not_included, exceptions: old.exceptions, until: old.due && old.due >= remind.dayOf(me, now()) ? old.due : undefined, review_on: old.review_on && old.review_on > remind.dayOf(me, now()) ? old.review_on : undefined }).topic;
     });
   }
   function vote(actor, input) {
@@ -835,7 +870,7 @@ export function makeCore({ db, config, now = Date.now }) {
       id: m.mid, seq: m.seq ?? undefined, mine, who: mine ? nameOf(me) : t.otherName, agent: m.agent_name, kind: m.kind, type: m.type ?? undefined, urgent: m.urgent ? true : undefined, text: db.open(m.body), more: x.rest, sheet: x.ops ? true : undefined, whole: x.ops || x.deal ? true : undefined, // whole: sent as it is or not at all, because what it does hangs on its words
      
       at: m.sent_at ?? m.created_at, edited: mine ? !!m.edited : undefined, point: m.point ?? undefined, how: m.how ?? undefined, about: ref && ref.state === 'sent' ? ref.mid : undefined, about_text: ref && ref.state === 'sent' ? db.open(ref.body).slice(0, 160) : undefined, about_type: ref?.type ?? undefined,
-      fixed: m.fixed_by ? true : undefined, ...(mine && m.state !== 'held' ? { status: inbox.status(m, t.state === 'expired') } : {}), ...(!mine && m.state === 'sent' ? (({ open: o, unseen }) => ({ fresh: !!o, unseen: !!unseen }))(db.get('SELECT done_at IS NULL AS open, (got_at IS NULL AND ack_at IS NULL AND done_at IS NULL) AS unseen FROM events WHERE message_id=? AND person_id=?', m.id, me) ?? {}) : {}),
+      fixed: m.fixed_by ? true : undefined, ...(mine && m.state !== 'held' ? { status: inbox.status(m, t.state === 'expired') } : {}), ...(!mine && m.state === 'sent' ? (({ open: o, unseen, un }) => ({ fresh: !!o, unseen: !!unseen, unsorted: un ? true : undefined }))(db.get('SELECT done_at IS NULL AS open, sorted_at IS NULL AS un, (got_at IS NULL AND ack_at IS NULL AND done_at IS NULL) AS unseen FROM events WHERE message_id=? AND person_id=?', m.id, me) ?? {}) : {}),
     };
   }
   function topicView(t, me, brief = false) {
@@ -855,7 +890,7 @@ export function makeCore({ db, config, now = Date.now }) {
       messages: (brief ? [lastSent(t)].filter(Boolean) : shownTo(t, me)).map(show),
       draft: held[0] ? draft(held[0]) : null, drafts: held.map(draft),
       lane: (brief ? lane(t, me).filter((n) => n.kind === 'question').slice(-1) : lane(t, me)).map((n) => ({
-        id: n.id, agent: n.agent_name, kind: n.kind, at: n.created_at,
+        id: n.id, agent: n.agent_name, kind: n.kind, at: n.created_at, ...(n.more ? { packet: JSON.parse(db.open(n.more)) } : {}),
         ...(n.kind === 'rejected' ? JSON.parse(db.open(n.body)) : { text: db.open(n.body) }),
       })),
       about: aboutOf(me).map(({ id, kind, text: words }) => ({ id, kind, text: words })),
@@ -887,26 +922,116 @@ export function makeCore({ db, config, now = Date.now }) {
     return { name: calls(p, me), topics: [...ts.values()].filter((t) => t.starter === me).map((t) => ({ id: t.id, text: db.open(t.goal), at: t.created_at })), messages: db.all("SELECT m.* FROM messages m JOIN topics t ON t.id=m.topic_id WHERE t.pair_id=? AND m.person_id=? AND m.state='sent' ORDER BY m.sent_at DESC LIMIT 500", p.id, me).map((m) => ({ id: m.mid, topic: m.topic_id, title: db.open(ts.get(m.topic_id)?.title ?? null), agent: m.agent_name, at: m.sent_at, text: db.open(m.body), more: moreOf(m).rest, read: !!db.get('SELECT 1 AS x FROM events WHERE message_id=? AND (got_at IS NOT NULL OR ack_at IS NOT NULL OR seen_at IS NOT NULL)', m.id) })) };
   }
 
+  // What comes first: what is late, then what is urgent or due within hours, then what only a word of the person moves on. What has to wait for something else comes later.
+  const ORDER = { decide: 3, send: 3, sort: 3, take_on: 4, decision: 4, proposal: 4, request: 4, question: 5, agent: 5, talk: 5, question_mark: 5, settle: 6 };
+  const rank = (x) => { const left = x.due_at ? x.due_at - now() : null; if (x.stage === 'blocked' && !(left !== null && left < 36 * HOUR)) return 8; return (left !== null && left < 0 ? 0 : left !== null && left < 12 * HOUR ? 1 : x.urgent ? 1.5 : left !== null && left < 36 * HOUR ? 2 : ORDER[x.what] ?? (left !== null && left < 8 * DAY ? 6.5 : 7)) + (x.after ? 0.4 : 0); };
+  const WHY = { decide: 'only this person can say yes or no', send: 'only this person can send it', sort: 'nobody has said yet what it means', take_on: 'the other side waits for a yes or no', decision: 'the other side waits for a decision', proposal: 'a proposal waits for an answer', request: 'the other side waits for this', question: 'the other side waits for an answer', agent: 'a question waits for an answer', talk: 'the two people have to talk', question_mark: 'an agreement is in question', settle: 'the two have not settled it yet' };
+  const why = (me, x) => {
+    const left = x.due_at ? x.due_at - now() : null, days = left === null ? null : Math.round((Date.parse(remind.dayOf(me, x.due_at)) - Date.parse(remind.dayOf(me, now()))) / DAY), from = { both: 'both agreed on that date', them: 'the other side named that date', me: 'this side named that date', read: 'the date was read from a message' }[x.due_from];
+    const when = left === null ? null : left < 0 ? 'it is late' : left < 12 * HOUR ? 'it is due within hours' : days === 0 ? 'it is due today' : days === 1 ? 'it is due tomorrow' : left < 8 * DAY ? 'it is due within a week' : null;
+    return [x.stage === 'blocked' ? `it waits for: ${x.stage_note}` : null, when, x.urgent ? 'it was marked as urgent' : null, WHY[x.what] ?? (left === null ? 'it has no date' : null), left === null ? null : from].filter(Boolean).join('; ');
+  };
+  /** Everything that is open for this person, with everybody, in order; and what is waiting for others. One list, whatever conversation it comes from. */
+  function actions(me, only = null) {
+    const out = { mine: [], theirs: [], agreements: [], ended: 0 };
+    for (const p of only ? [pairOf(only, me)] : pairs(me)) { if (p.state !== 'open') continue; const w = waiting(p.id, me), c = { contact_id: p.id, contact: calls(p, me) }; for (const x of w.me) out.mine.push({ ...x, ...c, rank: rank(x), why: why(me, x) }); for (const x of w.them) out.theirs.push({ ...x, ...c, rank: rank(x) }); for (const e of sheet.inForce(p, me)) out.agreements.push({ ...e, ...c }); }
+    for (const k of ['mine', 'theirs']) out[k].sort((x, y) => x.rank - y.rank || (x.due_at ?? Infinity) - (y.due_at ?? Infinity) || x.since - y.since); return out;
+  }
+  /** A message from a contact, by its id. Used when an entry names the message it comes from: then the message is sorted with it. */
+  function unsortedMessage(me, mid) { const e = db.get('SELECT e.id FROM events e JOIN messages m ON m.id=e.message_id WHERE m.mid=? AND e.person_id=?', String(mid), me); need(e, 'from_message has to be a message from this contact.', 404, 'not_found'); db.run('UPDATE events SET sorted_at=COALESCE(sorted_at,?) WHERE id=?', now(), e.id); remind.plan(String(mid), [me]); }
+  /** Plain messages of which nobody on this side has said what they mean. An agent may have confirmed or even answered them: that alone does not make anything happen. */
+  const unsorted = (me, pair = null) => db.all(`SELECT m.*, e.no, e.pair_id, e.ack_at, e.got_at FROM events e JOIN messages m ON m.id=e.message_id JOIN pairs p ON p.id=e.pair_id WHERE e.person_id=? AND e.sorted_at IS NULL AND m.state='sent' AND m.fixed_by IS NULL AND p.state='open'${pair ? ' AND e.pair_id=?' : ''} ORDER BY e.no LIMIT 100`, ...(pair ? [me, pair] : [me]));
+  /**
+   * What messages mean for this side: nothing to do, something to do, or something the two have to settle. One message can hold several things. What is to do and
+   * to settle goes on the sheet, with the message it comes from.
+   */
+  function sort(actor, list) {
+    need(Array.isArray(list) && list.length && list.length <= 60, 'Say for each message what it means.'); gentle(actor, { tone_checked: list.every((x) => x.tone_checked === true) }, ...list.map((x) => x.view));
+    return act((tell) => {
+      const me = actor.me, by = new Map(), ids = new Set(), nth = new Map();
+      for (const x of list) {
+        const e = typeof x?.message_id === 'string' ? db.get("SELECT e.id, e.pair_id, e.topic_id, m.mid, m.body, m.about, m.how FROM events e JOIN messages m ON m.id=e.message_id WHERE m.mid=? AND e.person_id=?", x.message_id, me) : null; need(e, 'Unknown message. Only messages from a contact can be sorted.', 404, 'not_found'); need(['nothing', 'todo', 'settle', 'unclear'].includes(x.as), 'Say to_do, to_settle, unclear or nothing_to_do.'); ids.add(e.id);
+        if (x.as === 'nothing') continue; const item = x.item ?? (nth.get(e.mid) ?? 0) + 1; nth.set(e.mid, item); need(x.text, x.as === 'todo' ? 'Say in a few words what is to be done.' : 'Say in a few words what has to be settled.');
+        if (!by.has(e.pair_id)) by.set(e.pair_id, []);
+        // Said before, or a correction of a message that is on the sheet already: the same entry, not a second one.
+        const from = e.how === 'corrects' && e.about ? messageRow(e.about)?.mid : null, was = db.get("SELECT * FROM sheet WHERE mid=? AND item=?", e.mid, item) ?? (from ? db.get("SELECT * FROM sheet WHERE mid=? AND item=? AND state='open'", from, item) : null), more = { urgent: x.urgent, condition: x.condition, basis: x.basis, after: x.after, ...(x.as === 'todo' && x.every ? { every: x.every, until: x.until } : {}) };
+        if (was && was.state !== 'open') continue; // it was settled, and sorting it again does not bring it back
+        if (was) { by.get(e.pair_id).push({ id: was.eid, text: x.text, ...(x.due !== undefined ? { due: x.due } : {}), ...(was.kind === 'todo' && x.state ? { state: x.state } : {}), ...more }); continue; }
+        by.get(e.pair_id).push({ kind: x.as === 'todo' ? 'todo' : 'settle', unclear: x.as === 'unclear', text: x.text, due: x.due, heading: x.heading ?? db.open(topicOf(e.topic_id, me).title).slice(0, 60), mid: e.mid, item, source: db.open(e.body).slice(0, 1000), supersedes: x.supersedes, ...more, ...(x.as === 'todo' ? { who: x.who ?? 'me', state: x.state } : { view: x.view }) });
+      }
+      const made = [...by].filter(([, changes]) => changes.length).map(([id, changes]) => sheet.change(actor, { connection_id: id, changes, tone_checked: true, notify: list.some((x) => ['settle', 'unclear'].includes(x.as)) ? undefined : false }));
+      for (const id of ids) db.run('UPDATE events SET sorted_at=? WHERE id=? AND sorted_at IS NULL', now(), id); for (const x of list) remind.plan(x.message_id, [me]); tell(me, 'note', {});
+      return { entries: made.flatMap((r) => r.entries), near: made.flatMap((r) => r.near ?? []), held: made.some((r) => r.held), why: made.find((r) => r.why)?.why };
+    });
+  }
+  /** How far the two have come with what is still to settle: has each side said what it would like, is there a proposal, does it wait for the two people; and how many there have been. */
+  function talks(p, me) {
+    const out = new Map(); for (const m of db.all("SELECT m.id, m.mid, m.person_id, m.body, m.more, m.topic_id, t.offer, t.suggestion, t.state AS tstate FROM messages m JOIN topics t ON t.id=m.topic_id WHERE t.pair_id=? AND m.kind='proposal' AND m.state='sent' AND m.more IS NOT NULL ORDER BY m.id DESC LIMIT 300", p.id)) {
+      const eid = JSON.parse(db.open(m.more)).deal?.settles; if (!eid) continue; const x = out.get(eid) ?? { n: 0 }; x.n += 1; out.set(eid, x);
+      if (!x.offer && ['talking', 'people', 'suggested'].includes(m.tstate) && (m.id === m.offer || m.id === m.suggestion)) x.offer = { text: db.open(m.body), mine: m.person_id === me, mid: m.mid, topic_id: m.topic_id, people: m.id === m.suggestion };
+    }
+    return out;
+  }
+  /** How many proposals there have been about the same thing without an agreement, since one of the two people said something about it. */
+  function rounds(me, topic, settles = null) {
+    const t = topicOf(topic, me), word = db.get("SELECT MAX(created_at) AS at FROM notes WHERE topic_id=? AND agent_name IS NULL", t.id).at ?? 0;
+    return settles ? talks(t.pair, me).get(settles)?.n ?? 0 : db.get("SELECT COUNT(*) AS n FROM messages WHERE topic_id=? AND kind='proposal' AND state='sent' AND sent_at>?", t.id, word).n;
+  }
+  /** What has changed between the two since a moment, line by line, each with who said so. From the messages in which changes were told, and from what both agreed on. */
+  function changes(me, since, only = null) {
+    const out = [], coming = [];
+    for (const p of only ? [pairOf(only, me)] : pairs(me)) {
+      if (!p.b) continue; const c = { contact_id: p.id, contact: calls(p, me) }, by = (id) => (id === me ? 'me' : 'them');
+      for (const m of db.all("SELECT m.* FROM messages m JOIN topics t ON t.id=m.topic_id WHERE t.pair_id=? AND m.state='sent' AND m.sent_at>? AND (m.more IS NOT NULL OR m.type='request' OR m.kind='mark') ORDER BY m.sent_at LIMIT 500", p.id, since)) {
+        const at = { ...c, at: m.sent_at, by: by(m.person_id), message_id: m.mid }, words = db.open(m.body);
+        if (moreOf(m).ops) { const i = words.search(/^Collaboration Sheet.*:$/m); for (const line of words.slice(i).split('\n').slice(1)) if (line.trim()) out.push({ ...at, text: line }); } else if (m.type === 'request') out.push({ ...at, text: `Asked: ${words}` }); else if (m.kind === 'mark') { const q = messageRow(m.about); if (q) out.push({ ...at, text: `${{ done: 'Settled', aside: 'Set aside', open: 'Open again' }[m.how]}: ${db.open(q.body).slice(0, 300)}${words ? `. ${words}` : ''}` }); }
+      }
+      for (const r of db.all("SELECT * FROM sheet WHERE pair_id=? AND kind='agreement' AND created_at>? ORDER BY id", p.id, since)) out.push({ ...c, at: r.created_at, by: 'both', entry_id: r.eid, text: `${r.ver > 1 ? `Both agreed on a new version (${r.ver})` : 'Both agreed'}: ${db.open(r.body)}` });
+      if (p.state === 'open') for (const e of sheet.view(p, me).todo) if (e.due_at && e.due_at > now() && e.due_at < now() + 8 * DAY) coming.push({ ...c, text: e.text, due: e.due, due_at: e.due_at, who: e.who, entry_id: e.id });
+    }
+    return { changes: out.sort((x, y) => x.at - y.at), coming: coming.sort((x, y) => x.due_at - y.due_at) };
+  }
   /**
    * What is waiting, and for whom: on this side, and on the other one. From the sheet and from the conversations with one contact. About the other side it says
    * only what this side knows anyway: what it has asked, suggested or written itself, and what stands on the shared sheet. That somebody over there has
    * already said yes, or has not pressed Send yet, is not among it.
    */
   function waiting(id, me) {
-    const p = pairOf(id, me), other = otherOf(p, me), out = { me: [], them: [] }; if (p.state !== 'open') return out; const v = sheet.view(p, me), put = (side, x) => out[side].push(x);
+    const p = pairOf(id, me), other = otherOf(p, me), out = { me: [], them: [] }; if (p.state !== 'open') return out; const v = sheet.view(p, me), on = talks(p, me), put = (side, x) => out[side].push(x);
     for (const row of db.all("SELECT id FROM topics WHERE pair_id=? AND state IN ('talking','people','suggested') ORDER BY updated_at", p.id)) {
       const t = topicOf(row.id, me), at = { topic_id: t.id, title: db.open(t.title) };
       if (t.state === 'suggested') { const s = messageRow(t.suggestion); put(sideOf(t, me)?.vote ? 'them' : 'me', { what: 'decide', text: db.open(s.body), since: t.updated_at, ...at }); } else if (t.offer) { const o = messageRow(t.offer); put(o.person_id === me ? 'them' : 'me', { what: 'proposal', text: db.open(o.body), since: o.sent_at, ...at }); }
       if (t.state === 'people') for (const side of ['me', 'them']) put(side, { what: 'talk', text: db.open(lastSent(t).body), since: t.updated_at, ...at });
-      for (const m of db.all("SELECT * FROM messages WHERE topic_id=? AND state='sent' AND point='open' AND fixed_by IS NULL AND type IN ('request','question','decision') ORDER BY seq", t.id)) put(m.person_id === me ? 'them' : 'me', { what: m.type, text: db.open(m.body), since: m.sent_at, message_id: m.mid, ...at });
+      for (const m of db.all("SELECT * FROM messages WHERE topic_id=? AND state='sent' AND point='open' AND fixed_by IS NULL AND type IN ('request','question','decision') AND mid NOT IN (SELECT mid FROM sheet WHERE mid IS NOT NULL AND state='open') ORDER BY seq", t.id)) put(m.person_id === me ? 'them' : 'me', { what: m.type, text: db.open(m.body), since: m.sent_at, message_id: m.mid, urgent: m.urgent ? true : undefined, ...at });
       for (const d of draftsOf(t, me).slice(0, 1)) put('me', { what: 'send', text: db.open(d.body), since: d.created_at, ...at });
       if (waitsForOwner(t, me) && !draftsOf(t, me).length) { const q = lane(t, me).findLast((n) => n.kind === 'question'); if (q) put('me', { what: 'agent', text: noteText(q), since: q.created_at, ...at }); }
     }
-    for (const e of v.settle) for (const side of e.waits_for === 'both' ? ['me', 'them'] : [e.waits_for]) put(side, { what: 'settle', text: e.text, since: e.changed_at, due: e.due, entry_id: e.id });
+    for (const m of agentsOf(me).length + desksOf(me).length ? unsorted(me, p.id) : []) put('me', { what: 'sort', text: db.open(m.body), since: m.sent_at, message_id: m.mid, urgent: m.urgent ? true : undefined, topic_id: m.topic_id, title: db.open(topicOf(m.topic_id, me).title) });
+    const open = new Set([...v.todo, ...v.settle].map((e) => e.id)), of = (e) => ({ text: e.text, since: e.changed_at, due: e.due, due_at: e.due_at, due_from: e.due_from, stage: e.stage, stage_note: e.stage_note, every: e.every, urgent: e.urgent, condition: e.condition, basis: e.according_to, after: e.after && open.has(e.after) ? v.todo.concat(v.settle).find((y) => y.id === e.after).text : undefined, entry_id: e.id, source: e.source, topic: e.topic_id });
+    for (const e of v.settle) if (!on.get(e.id)?.offer) for (const side of e.waits_for === 'both' ? ['me', 'them'] : [e.waits_for]) put(side, { what: 'settle', ...of(e), mine: e.my_view, theirs: e.their_view });
     for (const e of v.agreements) if (e.questioned_by) put(e.questioned_by === 'me' ? 'them' : 'me', { what: 'question_mark', text: e.text, since: e.changed_at, entry_id: e.id });
-    for (const e of v.todo) { const x = { text: e.text, since: e.changed_at, due: e.due, entry_id: e.id }; if (e.state === 'asked') put(e.waits_for, { what: 'take_on', ...x }); else for (const side of { me: ['me'], them: ['them'], both: ['me', 'them'] }[e.who] ?? []) put(side, { what: 'to_do', ...x }); }
+    for (const e of v.todo) { const x = of(e); if (e.state === 'asked') put(e.waits_for, { what: 'take_on', ...x }); else for (const side of { me: ['me'], them: ['them'], both: ['me', 'them'] }[e.who] ?? []) put(side, { what: 'to_do', ...x }); }
+    for (const side of ['me', 'them']) out[side].sort((x, y) => rank(x) - rank(y) || (x.due_at ?? Infinity) - (y.due_at ?? Infinity) || x.since - y.since);
     const unread = db.get("SELECT COUNT(*) AS n, MIN(at) AS at FROM events WHERE pair_id=? AND person_id=? AND what='message' AND detail IS NULL AND got_at IS NULL AND ack_at IS NULL AND seen_at IS NULL AND done_at IS NULL", p.id, other); if (unread.n) put('them', { what: 'unread', n: unread.n, since: unread.at });
     return out;
+  }
+
+  /**
+   * What works for this person, step by step, each with its own evidence. That an agent can write does not mean that anything wakes it, and that its platform
+   * took a notification does not mean that it has looked.
+   */
+  function health(me) {
+    const one = (q, ...a) => db.get(q, ...a), t = now(), ours = [...agentsOf(me).map((a) => a.name), ...desksOf(me).map((d) => d.name)], subs = db.all('SELECT name, until, active, failed_since, last_ok_at, created_at FROM subs WHERE person_id=?', me), live = (n) => subs.find((s) => s.name === n && s.active && !s.failed_since && (!s.until || s.until > t)), watch = live('message.created'), listens = hears(me) && !watch;
+    const told = one("SELECT e.at, e.got_at, e.ack_at, e.done_at, e.done_how, r.ok_at FROM events e JOIN rings r ON r.event_id=e.id WHERE e.person_id=? AND e.what='message' AND r.ok_at IS NOT NULL ORDER BY r.ok_at DESC LIMIT 1", me), woken = one("SELECT e.at, e.got_at, MIN(r.ok_at) AS ok_at FROM events e JOIN rings r ON r.event_id=e.id WHERE e.person_id=? AND e.got_at>=r.ok_at AND r.ok_at IS NOT NULL GROUP BY e.id ORDER BY e.got_at DESC LIMIT 1", me);
+    const last = (q) => one(q, me)?.at ?? null, step = (key, at, more = {}) => ({ key, ok: !!at, at: at || undefined, ...more });
+    return {
+      by: watch ? 'events' : listens ? 'listener' : ours.length ? 'looks' : 'nobody', agents: ours, last_here: lastHere(me), lapsed: !watch && subs.some((s) => s.name === 'message.created'),
+      steps: [
+        step('connected', ours.length ? last('SELECT MIN(created_at) AS at FROM (SELECT created_at FROM agents WHERE person_id=?1 UNION ALL SELECT created_at FROM doors WHERE person_id=?1 AND kind=\'desk\')') : null),
+        step('reads', last("SELECT MAX(got_at) AS at FROM events WHERE person_id=? AND got_by IS NOT NULL")), step('writes', last("SELECT MAX(sent_at) AS at FROM messages WHERE person_id=? AND agent_name IS NOT NULL AND state='sent'")),
+        step('watches', watch?.created_at ?? (listens ? t : null), watch ? { until: watch.until ?? undefined, reminders: !!live('status.changed') } : listens ? { listener: true } : {}), step('told', told?.ok_at), step('fetched', woken?.got_at, woken ? { after: woken.got_at - woken.ok_at } : {}), step('confirmed', last('SELECT MAX(ack_at) AS at FROM events WHERE person_id=?')), step('answered', last("SELECT MAX(done_at) AS at FROM events WHERE person_id=? AND done_how='answer'")),
+      ], unsorted: ours.length ? unsorted(me).length : 0,
+    };
   }
 
   // True when the agent has asked its owner something, or has written a draft, and the owner has not answered yet. It never stops anybody from writing.
@@ -942,7 +1067,7 @@ export function makeCore({ db, config, now = Date.now }) {
     const p = person(me);
     return {
       about: { saved: aboutOf(me), suggested },
-      reminds: remind.on(me), me: { id: me, name: p.name, email: p.email?.includes('@') ? p.email : null, guest: !p.email && !db.get('SELECT 1 AS x FROM passkeys WHERE person_id=?', me) }, needs,
+      health: health(me), reminds: remind.on(me), calm: remind.availability(me, {}), me: { id: me, name: p.name, email: p.email?.includes('@') ? p.email : null, guest: !p.email && !db.get('SELECT 1 AS x FROM passkeys WHERE person_id=?', me) }, needs,
       people: ps.map((x) => pairView(x, me)), topics: ts.map((t) => summary(t, me)), sheets, woken_by: wokenBy(me), // by what this person's own agents are told about everybody
       // An agent was told about new messages once, and is not anymore: its platform has not renewed that, or has not answered for a day. Its person should know.
       unwatched: !wokenBy(me) && !!db.get("SELECT 1 AS x FROM subs WHERE person_id=? AND name='message.created' AND (active=0 OR (until IS NOT NULL AND until<=?))", me, now()),
@@ -995,7 +1120,7 @@ export function makeCore({ db, config, now = Date.now }) {
   }
   function exportAll(me) {
     const p = person(me);
-    return { exported_at: new Date(now()).toISOString(), you: { name: p.name, email: p.email, since: new Date(p.created_at).toISOString() }, about_you: aboutOf(me), suggested: aboutOf(me, 'suggested'), people: pairs(me).map((x) => pairView(x, me)), sheets: pairs(me).filter((x) => x.b).map((x) => sheet.view(x, me, true)).filter((x) => x.agreements.length + x.settle.length + x.todo.length + x.notes.length + x.past.length), topics: topics(me).map((t) => topicView(t, me)), what_happened: history(me, 5000) };
+    return { exported_at: new Date(now()).toISOString(), you: { name: p.name, email: p.email, since: new Date(p.created_at).toISOString() }, about_you: aboutOf(me), let_out: pairs(me).flatMap((x) => letOuts(me, x.id)), suggested: aboutOf(me, 'suggested'), people: pairs(me).map((x) => pairView(x, me)), sheets: pairs(me).filter((x) => x.b).map((x) => sheet.view(x, me, true)).filter((x) => x.agreements.length + x.settle.length + x.todo.length + x.notes.length + x.past.length), topics: topics(me).map((t) => topicView(t, me)), what_happened: history(me, 5000) };
   }
   function removePerson(actor) {
     humanOnly(actor);
@@ -1095,7 +1220,7 @@ export function makeCore({ db, config, now = Date.now }) {
   function talk(actor, input) {
     return act(() => {
       const me = actor.me, p = meant(me, input), about = text(input.about, 1000, 'What it is about');
-      const base = { goal: about, title: input.title, first_message: input.text, wishes: input.wants, secret: input.secret, key: input.key, type: input.type, due: input.due, urgent: input.urgent, who: input.who, happened: input.happened, context: input.context, words: input.words };
+      const base = { tone_checked: input.tone_checked, goal: about, title: input.title, first_message: input.text, wishes: input.wants, secret: input.secret, key: input.key, type: input.type, due: input.due, urgent: input.urgent, who: input.who, happened: input.happened, context: input.context, words: input.words };
       if (p) { const v = start(actor, { ...base, connection_id: p.id }); return { topic: v, link: null, again: v.again }; }
       const them = oneLine(input.them, 40, 'The name of the other person'), open1 = pairs(me).filter((x) => x.state === 'invited' && x.a === me && x.quick && x.invite_until > now() && plain(calls(x, me)) === plain(them));
       const v = start(actor, open1.length === 1 ? { ...base, connection_id: open1[0].id } : { ...base, new_person: them });
@@ -1120,6 +1245,7 @@ export function makeCore({ db, config, now = Date.now }) {
     const t = now();
     act((tell, post) => {
       db.run("DELETE FROM topics WHERE state='draft' AND expires_at<=?", t);
+      db.run(`UPDATE topics SET expires_at=? WHERE state IN ('talking','people','suggested') AND expires_at<=? AND pair_id IN (SELECT id FROM pairs WHERE state='open') AND (state='suggested' OR id IN (SELECT topic_id FROM messages WHERE state='sent' AND point='open' AND fixed_by IS NULL) OR id IN (SELECT topic_id FROM events WHERE sorted_at IS NULL AND what='message'))`, t + IDLE, t); // a conversation with something open in it does not run out of time
       for (const r of db.all("SELECT t.id, t.starter, p.id AS pair, p.a, p.b FROM topics t JOIN pairs p ON p.id=t.pair_id WHERE t.state IN ('talking','people','suggested') AND t.expires_at<=? LIMIT 500", t)) {
         db.run("UPDATE topics SET state='expired', ended_at=expires_at WHERE id=?", r.id); db.run("DELETE FROM messages WHERE topic_id=? AND state='held'", r.id);
         const lost = !r.b && db.get("SELECT 1 AS x FROM messages WHERE topic_id=? AND state='sent'", r.id);
@@ -1131,7 +1257,7 @@ export function makeCore({ db, config, now = Date.now }) {
       db.run('DELETE FROM events WHERE topic_id IS NULL AND at<?', t - config.keepDays * DAY);
       for (const table of ['codes', 'cards', 'sessions', 'limits']) db.run(`DELETE FROM ${table} WHERE expires_at<?`, t);
       db.run('DELETE FROM tokens WHERE expires_at IS NOT NULL AND expires_at<?', t); db.run('DELETE FROM audit WHERE at<?', t - AUDIT);
-      db.run('DELETE FROM subs WHERE until IS NOT NULL AND until<?', t - 30 * DAY); sheet.sweep(); remind.run();
+      db.run('DELETE FROM let_out WHERE read_at<? OR created_at<?', t - DAY, t - 14 * DAY); db.run('DELETE FROM subs WHERE until IS NOT NULL AND until<?', t - 30 * DAY); sheet.sweep(); remind.run();
       // The addresses of a person live as long as one of them is used.
       db.run('DELETE FROM doors WHERE person_id IN (SELECT person_id FROM doors GROUP BY person_id HAVING MAX(seen_at)<?) AND person_id NOT IN (SELECT person_id FROM agents WHERE COALESCE(seen_at,created_at)>?)', t - UNUSED, t - UNUSED);
       db.run('DELETE FROM clients WHERE used_at IS NULL AND created_at<?', t - DAY);
@@ -1147,7 +1273,7 @@ export function makeCore({ db, config, now = Date.now }) {
 
   return {
     bus, inbox, sheet, remind, act, limit, person, nameOf, agentsOf, desksOf, pairs, pairView, pairOf, calls, findContact, meant, invite, renewInvite, peekInvite, acceptInvite, deliver, confirmJoin, sure, pairSettings, endPair, reopenPair, removePair, mute, quiet, reach, trace, history, search, shared,
-    start, reply, newVersion, solution, mark, resolve, approve, reject, approveTopic, note, setFree, carryOn, prepare, decide, vote, stop, removeTopic, topicView: (id, me) => topicView(topicOf(id, me), me), open, confirm, listening, always, wokenBy, lastHere,
-    topics: (me) => topics(me).map((t) => ({ ...summary(t, me), i_started: t.starter === me })), linkOf, messageView: (m, me) => showMessage(m, topicOf(m.topic_id, me), me), seatMake, seat, aboutOf, aboutAdd, aboutKeep, aboutRemove, waiting, cardMake, card, door, desk, deskUrl, ownerLink, signInCode, pageLink, codeOwner, talk, talkFor, joinAs, joinFor, openPage, home, waitUntil, rename, exportAll, removePerson, sweep, now,
+    start, reply, newVersion, solution, budget, mark, resolve, approve, reject, approveTopic, note, letOut, letOuts, takeBack, talks, rounds, changes, setFree, carryOn, prepare, decide, vote, stop, removeTopic, topicView: (id, me) => topicView(topicOf(id, me), me), open, confirm, listening, always, wokenBy, lastHere,
+    topics: (me) => topics(me).map((t) => ({ ...summary(t, me), i_started: t.starter === me })), linkOf, messageView: (m, me) => showMessage(m, topicOf(m.topic_id, me), me), seatMake, seat, aboutOf, aboutAdd, aboutKeep, aboutRemove, health, waiting, actions, unsorted, unsortedMessage, sort, cardMake, card, door, desk, deskUrl, ownerLink, signInCode, pageLink, codeOwner, talk, talkFor, joinAs, joinFor, openPage, home, waitUntil, rename, exportAll, removePerson, sweep, now,
   };
 }

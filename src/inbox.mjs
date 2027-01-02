@@ -3,14 +3,14 @@
 // That somebody was notified proves nothing of that kind; notifications are kept apart, in the table "rings".
 import { newId } from './db.mjs';
 
-const COLS = 'id,person_id,no,what,detail,pair_id,topic_id,message_id,at,got_at,got_by,ack_at,ack_by,seen_at,done_at,done_by,done_how';
+const COLS = 'id,person_id,no,what,detail,pair_id,topic_id,message_id,at,got_at,got_by,ack_at,ack_by,seen_at,done_at,done_by,done_how,sorted_at';
 
 export function makeInbox({ db, now }) {
-  function post(person, what, { detail = null, pair = null, topic = null, message = null } = {}) {
+  function post(person, what, { detail = null, pair = null, topic = null, message = null, sort = false } = {}) { // sort: a plain message, and nobody has said yet what it means
     const row = db.get('UPDATE people SET last_no=last_no+1 WHERE id=? RETURNING last_no AS no', person);
     if (!row) return null;
     const id = newId('e');
-    db.run('INSERT INTO events(id,person_id,no,what,detail,pair_id,topic_id,message_id,at) VALUES(?,?,?,?,?,?,?,?,?)', id, person, row.no, what, detail, pair, topic, message, now());
+    db.run('INSERT INTO events(id,person_id,no,what,detail,pair_id,topic_id,message_id,at,sorted_at) VALUES(?,?,?,?,?,?,?,?,?,?)', id, person, row.no, what, detail, pair, topic, message, now(), sort ? null : now());
     return { id, no: row.no };
   }
   const last = (me) => db.get('SELECT last_no AS n FROM people WHERE id=?', me)?.n ?? 0;

@@ -23,7 +23,7 @@ with sync_playwright() as pw:
     lid = ladder['conversation_id']; q = call('create_proposal', conversation_id=lid, proposal='Maya picks up the ladder on Wednesday at 5 pm.'); t1 = time.time()
     while not any(x['what'] == 'decide_on_proposal' and x['conversation_id'] == lid for x in call('list_pending_decisions')['waiting']): assert time.time() - t1 < 25, 'Nora does not answer'; time.sleep(1)
     print(f'6 counter-proposal, agreed by Nora’s side after {time.time() - t1:.0f} s, now waits for Maya')
-    page.goto(URL + '/app'); page.get_by_role('heading', name='Hello Maya').wait_for(); page.screenshot(path=f'{OUT}/review-home.png', full_page=True)
+    page.goto(URL + '/app'); page.get_by_role('heading', name='Today', exact=True).wait_for(); page.screenshot(path=f'{OUT}/review-home.png', full_page=True)
     http(URL + '/oauth/revoke', {'token': tok['refresh_token']}, form=True); s, _ = http(URL + '/mcp', {}, {'authorization': 'Bearer ' + tok['access_token']}); assert s == 401; print('disconnected again')
     b.close()
 print('no problems' if not bad else bad)

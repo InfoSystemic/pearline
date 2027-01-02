@@ -62,7 +62,7 @@ export function makeApp({ db, config, now, caller }) {
     files.set('/agent.html', { body, type: TYPES['.html'], etag: `"${sha(body).slice(0, 20)}"` });
   }
   const seats = makeSeat({ core, mcp, config, version }), desks = makeDesk({ core, tools, mcp, seats, config, version });
-  const PAGES = { '/': '/index.html', '/start': '/start.html', '/privacy': '/privacy.html', '/terms': '/terms.html', '/support': '/support.html', '/agent': '/agent.html', '/skill.md': '/agent.md', '/llms.txt': '/agent.md' }; // the last three: one text that tells an agent how to do everything by itself, as a web page and as it is
+  const PAGES = { '/': '/index.html', '/start': '/start.html', '/privacy': '/privacy.html', '/terms': '/terms.html', '/support': '/support.html', '/watch': '/watch.html', '/agent': '/agent.html', '/skill.md': '/agent.md', '/llms.txt': '/agent.md' }; // the last three: one text that tells an agent how to do everything by itself, as a web page and as it is
   const pageFor = (path) => PAGES[path] ?? (/^\/(app(\/.*)?|connect|i\/[^/]+|d\/[^/]+|oauth\/authorize)$/.test(path) ? '/app.html' : null);
 
   // ---- Small helpers ---------------------------------------------------------------------------------------
@@ -158,7 +158,7 @@ export function makeApp({ db, config, now, caller }) {
     'oauth-describe': (c, b) => ({ ...agents.describe(b.request ?? {}), signed_in: !!c.me, me: c.me ? core.nameOf(c.me) : null, contacts: c.me ? core.pairs(c.me).filter((p) => p.state === 'open').map((p) => core.calls(p, c.me)) : undefined }),
     'sign-out': (c) => { auth.closeSession(c.token); return { cookie: '' }; },
   };
-  const PAGE_TOOLS = new Set(['list_contacts', 'list_conversations', 'list_unread', 'read_conversation', 'read_message', 'start_conversation', 'send_message', 'create_proposal', 'acknowledge_messages', 'get_delivery_status', 'request_human_decision', 'read_sheet', 'update_sheet']);
+  const PAGE_TOOLS = new Set(['list_contacts', 'list_conversations', 'list_unread', 'read_conversation', 'read_message', 'start_conversation', 'send_message', 'create_proposal', 'acknowledge_messages', 'get_delivery_status', 'request_human_decision', 'read_sheet', 'update_sheet', 'get_action_summary']);
   const members = {
     home: (c, b) => { if (b.tz) core.remind.zone(c.me, b.tz); return { ...core.home(c.me), mail: mail.ready, mcp: agents.resource }; },
     topic: (c, b) => core.open(c.actor, b.topic_id),
@@ -179,14 +179,19 @@ export function makeApp({ db, config, now, caller }) {
     mute: (c, b) => core.mute(c.actor, b.connection_id, b.muted === true),
     search: (c, b) => { const found = core.search(c.me, b.words); return { topics: core.topics(c.me).filter((t) => found.has(t.id)).map((t) => ({ ...t, found: found.get(t.id) })) }; },
     shared: (c, b) => core.shared(c.me, b.connection_id),
-    sheet: (c, b) => ({ ...core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true), waiting: core.waiting(b.connection_id, c.me) }),
-    'sheet-change': (c, b) => { core.sheet.change(c.actor, { connection_id: b.connection_id, changes: b.changes, version: b.version }); return core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true); },
+    sheet: (c, b) => ({ ...core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true), waiting: core.waiting(b.connection_id, c.me), let_out: core.letOuts(c.me, b.connection_id), talks: Object.fromEntries(core.talks(core.pairOf(b.connection_id, c.me), c.me)) }),
+    'let-out': (c, b) => ({ let_out: core.letOut(c.actor, b) }), 'take-back': (c, b) => ({ let_out: core.takeBack(c.actor, b.id) }),
+    today: (c) => ({ ...core.actions(c.me), coming: core.changes(c.me, core.now()).coming }), changes: (c, b) => core.changes(c.me, Math.max(Number(b.since) || 0, core.now() - 90 * 86_400_000), b.connection_id ?? null),
+    'sheet-change': (c, b) => { core.sheet.change(c.actor, { connection_id: b.connection_id, changes: b.changes, version: b.version, tone_checked: b.tone_checked }); return core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true); },
     'sheet-stand': (c, b) => core.sheet.stand(c.actor, b),
     'sheet-forget': (c, b) => core.sheet.forget(c.actor, b),
     'sheet-version': (c, b) => core.newVersion(c.actor, b),
-    'sheet-solution': (c, b) => core.solution(c.actor, b),
+    'sheet-solution': (c, b) => core.solution(c.actor, b), 'sheet-budget': (c, b) => core.budget(c.actor, b),
+    sort: (c, b) => { core.sort(c.actor, [{ message_id: b.message_id, as: b.as, text: b.text, due: b.due, state: b.as === 'todo' ? 'accepted' : undefined }]); return { sorted: true }; },
     'sheet-remind': (c, b) => { const p = core.pairOf(b.connection_id, c.me); need([...core.sheet.view(p, c.me).todo, ...core.sheet.view(p, c.me).settle].some((e) => e.id === b.entry_id), 'This is not on the sheet anymore.', 409); core.remind.set(c.me, b.entry_id, core.remind.when(c.me, b.on)); return core.sheet.view(p, c.me, true); },
+    'my-code': (c) => ({ code: core.signInCode(c.me) }), // for the same person on another device
     remind: (c, b) => { core.remind.switch(c.me, b.on === true); return { on: core.remind.on(c.me) }; },
+    availability: (c, b) => { const v = core.remind.availability(c.me, b); if (Object.keys(b).length) core.trace(c.me, null, 'availability', { rest: !!v.resting_until, quiet: v.quiet_from ? `${v.quiet_from} to ${v.quiet_to}` : undefined }); return v; },
     history: (c) => ({ entries: core.history(c.me) }),
     'test-start': (c) => demo.test(c.actor),
     'test-state': (c) => demo.testState(c.me),

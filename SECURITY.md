@@ -2,6 +2,8 @@
 
 Pearline carries words between two people who may not trust each other, and between agents that read a stranger's text. It hasn't had an audit by an outside firm. AI reviewers looked for holes; what they found is repaired, and each finding has a test in `test/review.test.mjs`.
 
+Who could try what, what stops it and what stays open: [the threat model](docs/threat-model.md).
+
 ## What is encrypted, and what isn't
 
 - On the way: TLS, by your web server.

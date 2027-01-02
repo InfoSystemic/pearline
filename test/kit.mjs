@@ -18,12 +18,15 @@ async function ownPort() {
   for (;;) { const port = randomInt(20000, 32000), held = createServer(); if (await new Promise((r) => { held.once('error', () => r(false)); held.listen(port, '127.0.0.1', () => r(true)); })) return { port, held }; }
 }
 
+// A new server on a busy computer now and then drops its very first connection. That is asked once more, and said; anything else fails as it should.
+const DROPPED = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'UND_ERR_SOCKET']);
+const fetch = async (...x) => { try { return await globalThis.fetch(...x); } catch (e) { if (!DROPPED.has(e?.cause?.code) || x[1]?.signal?.aborted) throw e; console.error('the connection was dropped once:', e.cause.code); await new Promise((r) => { setTimeout(r, 50); }); return globalThis.fetch(...x); } };
 export async function world(extra = {}, PATH_ = PATH) {
   const dir = mkdtempSync(join(tmpdir(), 'pearline-test-')), clock = { t: Date.UTC(2027, 0, 4, 12) };
   const db = openDb(join(dir, 'p.db'), 'ab'.repeat(32));
   const { port, held } = await ownPort(); // the server needs to know its own address from the start
   const origin = `http://localhost:${port}`, base = origin + PATH_;
-  const config = { base, origin, host: `localhost:${port}`, rpId: 'localhost', secure: false, trustProxy: true, maxPeople: 500, keepDays: 30, contact: 'https://example.com', mailDir: join(dir, 'mail'), smtp: null, log: false, ...extra };
+  const config = { base, origin, host: `localhost:${port}`, rpId: 'localhost', secure: false, trustProxy: true, maxPeople: 500, keepDays: 30, contact: 'https://example.com', gather: 0, mailDir: join(dir, 'mail'), smtp: null, log: false, ...extra };
   const app = makeApp({ db, config, now: () => clock.t, caller: extra.caller });
   await new Promise((r) => { app.server.listen(held, r); });
   const url = `http://127.0.0.1:${port}${PATH_}`;

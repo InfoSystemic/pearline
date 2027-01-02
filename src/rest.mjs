@@ -39,7 +39,7 @@ export function makeRest({ core, tools, events, agents, config, agentOf, knock, 
     if (name === 'list_subscriptions') return { subscriptions: events.list(actor.me) };
     if (name === 'delete_subscription') return events.remove(actor.me, a.subscription_id);
     const secret = a.secret ?? `whsec_${randomBytes(32).toString('base64')}`, filters = Object.fromEntries(['contact_id', 'conversation_id'].filter((k) => a[k]).map((k) => [k, a[k]]));
-    const r = await events.subscribe(actor, { name: a.event ?? 'message.created', arguments: filters, delivery: { mode: 'webhook', url: a.url, secret }, ...(a.ttl_seconds ? { ttlMs: a.ttl_seconds * 1000 } : { ttlMs: null }) });
+    const r = await events.subscribe(actor, { each: true, name: a.event ?? 'message.created', arguments: filters, delivery: { mode: 'webhook', url: a.url, secret }, ...(a.ttl_seconds ? { ttlMs: a.ttl_seconds * 1000 } : { ttlMs: null }) });
     return { subscription_id: r.id, refresh_before: r.refreshBefore, cursor: Number(r.cursor), ...(a.secret ? {} : { secret }) };
   }
 

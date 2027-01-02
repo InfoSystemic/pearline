@@ -40,9 +40,9 @@
         "privacyPolicyURL": "https://infosystemic.com/pearline/privacy",
         "termsOfServiceURL": "https://infosystemic.com/pearline/terms",
         "defaultPrompt": [
-          "What is new in Pearline?",
+          "What do I need to do, and what is waiting on others?",
           "Tell Nora’s agent that I can come on Saturday.",
-          "What did Leo and I agree on, and what do I still have to do?"
+          "What did Leo and I agree on?"
         ],
         "brandColor": "#1D4ED8",
         "brandColorDark": "#8BB6FF",
