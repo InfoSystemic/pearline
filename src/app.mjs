@@ -12,6 +12,10 @@ import { makeMcp } from './mcp.mjs';
 import { makeMail, makePush } from './notify.mjs';
 import { makeSeat } from './seat.mjs';
 import { makeDesk } from './desk.mjs';
+import { makeTools } from './tools.mjs';
+import { makeEvents } from './events.mjs';
+import { makeRest } from './rest.mjs';
+import { makeDemo } from './demo.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8', '.xml': 'application/xml' };
@@ -19,14 +23,14 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 // Pearline can have a host of its own or live under a path of a website, such as example.com/pearline (config.path). There it shares the
 // host with other pages: its cookies stay on the path, and its pages run scripts from its own folder only.
 
-export function makeApp({ db, config, now }) {
+export function makeApp({ db, config, now, caller }) {
   config.path ??= new URL(config.base).pathname.replace(/\/+$/, '');
   const core = makeCore({ db, config, now });
   const mail = makeMail(config);
   const auth = makeAuth({ db, core, config, mail });
   const agents = makeAgents({ db, core, auth, config });
-  const mcp = makeMcp({ core, config });
-  const push = makePush({ db, core, config });
+  const tools = makeTools({ core, db, config }), events = makeEvents({ db, core, config, caller }), mcp = makeMcp({ tools, events });
+  const push = makePush({ db, core, config }), demo = makeDemo({ db, core, tools, config });
   const PATH = config.path, mark = config.secure ? (PATH ? '__Secure-' : '__Host-') : '', cookieName = `${mark}pearline`;
   const csp = PATH ? CSP.replace("script-src 'self'", `script-src ${config.base}/assets/`).replace("worker-src 'self'", `worker-src ${config.base}/sw.js`) : CSP;
 
@@ -45,8 +49,8 @@ export function makeApp({ db, config, now }) {
     if (['.html', '.js', '.mjs', '.css', '.webmanifest', '.txt', '.xml'].includes(ext)) body = Buffer.from(body.toString('utf8').replaceAll('{{v}}', version).replaceAll('{{path}}', PATH).replaceAll('{{base}}', config.base).replaceAll('{{host}}', config.host).replaceAll('{{days}}', String(config.keepDays ?? 30)).replaceAll('{{operator}}', safe(config.operator || 'the person who runs this server')).replaceAll('{{contact}}', config.contact ? ` (<a href="${safe(config.contact)}">contact</a>)` : '').replaceAll('{{note}}', config.note ? `<p>${safe(config.note)}</p>` : ''));
     files.set(path, { body, type, etag: `"${sha(body).slice(0, 20)}"` });
   }
-  const seats = makeSeat({ core, mcp, config, version }), desks = makeDesk({ core, config, version });
-  const PAGES = { '/': '/index.html', '/start': '/start.html', '/privacy': '/privacy.html', '/terms': '/terms.html', };
+  const seats = makeSeat({ core, mcp, config, version }), desks = makeDesk({ core, tools, mcp, seats, config, version });
+  const PAGES = { '/': '/index.html', '/start': '/start.html', '/privacy': '/privacy.html', '/terms': '/terms.html', '/support': '/support.html' };
   const pageFor = (path) => PAGES[path] ?? (/^\/(app(\/.*)?|i\/[^/]+|d\/[^/]+|oauth\/authorize)$/.test(path) ? '/app.html' : null);
 
   // ---- Small helpers ---------------------------------------------------------------------------------------
@@ -113,33 +117,45 @@ export function makeApp({ db, config, now }) {
 
   // ---- The browser's API -----------------------------------------------------------------------------------
   // Starting or joining without an account: this browser remembers the person. A passkey can come later.
-  const asGuest = (c, name, fn) => db.tx(() => {
+  const asGuest = (c, name, fn) => core.act(() => {
     if (c.me) return fn(c.actor);
     core.limit(`guest:${c.ip}`, 30, HOUR); core.limit('guests', config.guestsPerHour ?? 400, HOUR, 'Many people are starting right now. Please try again in an hour, or create an account with your face or fingerprint.');
     const me = auth.newGuest(name), out = fn({ me, agent: null });
     return { ...out, cookie: auth.openSession(me, c.device) };
   });
-  const enter = (c, r) => ({ ...r, person: undefined, cookie: auth.openSession(r.person, c.device) });
+  const enter = (c, r, how) => { core.trace(r.person, null, 'signed_in', { how, device: c.device }); return { ...r, person: undefined, cookie: auth.openSession(r.person, c.device) }; };
   const guests = {
-    me: (c) => (c.s ? { signed_in: true, name: core.nameOf(c.me), mail: mail.ready } : { signed_in: false, mail: mail.ready }),
+    me: (c) => ({ signed_in: !!c.s, ...(c.s ? { name: core.nameOf(c.me) } : {}), mail: mail.ready, password: auth.passwordOn() }),
     'passkey-new': (c, b) => auth.passkeyNew({ me: b.add === true ? c.me : null, name: b.name, link: b.link, ip: c.ip }),
-    'passkey-make': (c, b) => enter(c, auth.passkeyMake({ ...b, label: c.device })),
+    'passkey-make': (c, b) => enter(c, auth.passkeyMake({ ...b, label: c.device }), 'new passkey'),
     'passkey-ask': (c) => auth.passkeyAsk({ ip: c.ip }),
-    'passkey-use': (c, b) => enter(c, auth.passkeyUse(b)),
+    'passkey-use': (c, b) => enter(c, auth.passkeyUse(b), 'passkey'),
     'email-start': (c, b) => auth.emailStart({ email: b.email, me: c.me, ip: c.ip }),
-    'email-finish': (c, b) => { const r = auth.emailFinish({ email: b.email, code: b.code, name: b.name, me: c.me, ip: c.ip }); return r.person && !c.me ? enter(c, r) : { ...r, person: undefined }; },
+    'email-finish': (c, b) => { const r = auth.emailFinish({ email: b.email, code: b.code, name: b.name, me: c.me, ip: c.ip }); return r.person && !c.me ? enter(c, r, 'email') : { ...r, person: undefined }; },
+    // Somebody whose agent has brought them here before has an address of their own. A passkey, once added, takes its place.
+    'page-use': (c, b) => {
+      core.limit(`signin:${c.ip}`, 60, HOUR); core.limit('code', 3000, HOUR); need(!c.agentHere, 'This browser belongs to an agent. Your person does this in their own browser.', 403);
+      const said = String(b.address ?? '').trim(), old = /\/o\/([A-Za-z0-9_-]{10,60})/.exec(said)?.[1], code = /(?:^|\/l\/)([a-z2-9]{5}[\s-]?[a-z2-9]{5})(?:[?#].*)?$/i.exec(said)?.[1]; need(old || code, 'This is not a sign-in code. It has ten letters and digits, like kqtm7-h3pw2.');
+      return old ? enter(c, { person: core.door(old, 'owner').me }, 'own page') : enter(c, { person: core.codeOwner(code, true) }, 'a code');
+    },
+    'password-use': (c, b) => { const r = auth.passwordUse({ login: b.login, password: b.password, ip: c.ip }); demo.open(r.person); return enter(c, r, 'password'); },
     'invite-peek': (c, b) => { core.limit(`peek:${c.ip}`, 120, HOUR); return { ...core.peekInvite(b.token), signed_in: !!c.me }; },
     quick: (c, b) => asGuest(c, b.name, (actor) => { const v = core.start(actor, { goal: b.goal, wishes: b.wishes, secret: b.secret, new_person: b.friend }); return { topic_id: v.id, connection_id: v.connection_id, link: v.link }; }),
     'invite-join': (c, b) => asGuest(c, b.name, (actor) => core.acceptInvite(actor, b.token)),
     'device-peek': (c, b) => { core.limit(`peek:${c.ip}`, 120, HOUR); return auth.peekDevice(b.token); },
-    'oauth-describe': (c, b) => ({ ...agents.describe(b.request ?? {}), signed_in: !!c.me, me: c.me ? core.nameOf(c.me) : null }),
+    'oauth-describe': (c, b) => ({ ...agents.describe(b.request ?? {}), signed_in: !!c.me, me: c.me ? core.nameOf(c.me) : null, contacts: c.me ? core.pairs(c.me).filter((p) => p.state === 'open').map((p) => core.calls(p, c.me)) : undefined }),
     'sign-out': (c) => { auth.closeSession(c.token); return { cookie: '' }; },
   };
+  const PAGE_TOOLS = new Set(['list_contacts', 'list_conversations', 'list_unread', 'read_conversation', 'read_message', 'start_conversation', 'send_message', 'create_proposal', 'acknowledge_messages', 'get_delivery_status', 'request_human_decision']);
   const members = {
     home: (c) => ({ ...core.home(c.me), mail: mail.ready, mcp: agents.resource }),
-    topic: (c, b) => core.topicView(b.topic_id, c.me),
+    topic: (c, b) => core.open(c.actor, b.topic_id),
     start: (c, b) => core.start(c.actor, b),
     reply: (c, b) => core.reply(c.actor, b).topic,
+    mark: (c, b) => core.mark(c.actor, b).topic,
+    resolve: (c, b) => core.resolve(c.actor, b).topic,
+    noted: (c, b) => { const t = core.topicView(b.topic_id, c.me); core.confirm(c.actor, { topic: t.id }, true); return core.topicView(t.id, c.me); },
+    deliver: (c, b) => core.deliver(c.actor, b),
     approve: (c, b) => core.approve(c.actor, b),
     reject: (c, b) => core.reject(c.actor, b),
     'approve-topic': (c, b) => core.approveTopic(c.actor, b),
@@ -147,6 +163,13 @@ export function makeApp({ db, config, now }) {
     free: (c, b) => core.setFree(c.actor, b),
     continue: (c, b) => core.carryOn(c.actor, b),
     vote: (c, b) => core.vote(c.actor, b),
+    decide: (c, b) => core.decide(c.actor, b),
+    mute: (c, b) => core.mute(c.actor, b.connection_id, b.muted === true),
+    search: (c, b) => { const found = core.search(c.me, b.words); return { topics: core.topics(c.me).filter((t) => found.has(t.id)).map((t) => ({ ...t, found: found.get(t.id) })) }; },
+    shared: (c, b) => core.shared(c.me, b.connection_id),
+    history: (c) => ({ entries: core.history(c.me) }),
+    'test-start': (c) => demo.test(c.actor),
+    'test-state': (c) => demo.testState(c.me),
     stop: (c, b) => core.stop(c.actor, b),
     'delete-topic': (c, b) => core.removeTopic(c.actor, b),
     invite: (c, b) => core.invite(c.actor, b),
@@ -158,20 +181,25 @@ export function makeApp({ db, config, now }) {
     'about-link': (c, b) => core.cardMake(c.actor, b),
     confirm: (c, b) => core.confirmJoin(c.actor, b.connection_id, b.yes),
     'pair-settings': (c, b) => core.pairSettings(c.actor, b.connection_id, b),
+    sure: (c, b) => core.sure(c.actor, b.connection_id, b.yes),
+    'end-person': (c, b) => core.endPair(c.actor, b.connection_id),
+    'reopen-person': (c, b) => core.reopenPair(c.actor, b.connection_id),
     'remove-person': (c, b) => core.removePair(c.actor, b.connection_id),
+    desk: (c, b) => core.desk(c.actor, b),
     rename: (c, b) => core.rename(c.actor, b.name),
     'setup-code': (c) => agents.setupCode(c.me),
-    disconnect: (c, b) => agents.disconnect(c.me, b.agent_id),
+    disconnect: (c, b) => (String(b.agent_id).startsWith('d_') ? core.desk(c.actor, { id: b.agent_id, remove: true }) : agents.disconnect(c.me, b.agent_id)),
     'oauth-decide': (c, b) => agents.decide(c.me, b.request ?? {}, b.allow, b.name),
     security: (c) => ({ passkeys: auth.passkeys(c.me), sessions: auth.sessions(c.me, c.s.hash) }),
     'device-link': (c) => auth.deviceLink(c.me),
-    'remove-passkey': (c, b) => auth.removePasskey(c.me, b.id),
+    'remove-passkey': (c, b) => { const r = auth.removePasskey(c.me, b.id); core.trace(c.me, null, 'passkey_removed'); return r; },
     'sign-out-others': (c) => auth.signOutOthers(c.me, c.s.hash),
     'push-key': () => ({ key: push.publicKey }),
     'push-on': (c, b) => push.subscribe(c.me, b.subscription),
     'push-off': (c, b) => push.unsubscribe(c.me, b.endpoint),
     // Tools inside the page, for an agent that works in this browser. It counts as an agent, not as the person.
-    'agent-call': (c, b, signal) => mcp.runTool({ me: c.me, agent: { id: null, name: 'Browser agent' } }, b.name, b.arguments, signal),
+    'agent-tools': () => ({ tools: mcp.forPage(PAGE_TOOLS) }),
+    'agent-call': (c, b, signal) => { need(PAGE_TOOLS.has(b.name), 'Unknown tool.', 404); return mcp.runTool({ me: c.me, agent: { id: null, name: 'Browser agent' } }, b.name, b.arguments, signal); },
     'delete-account': (c, b) => { need(b.sure === true, 'Please confirm.'); core.removePerson(c.actor); return { removed: true, cookie: '' }; },
   };
 
@@ -180,7 +208,7 @@ export function makeApp({ db, config, now }) {
     const fn = Object.hasOwn(guests, op) ? guests[op] : Object.hasOwn(members, op) ? members[op] : null;
     need(fn, 'Not found.', 404);
     const token = cookieOf(req), s = auth.session(token);
-    const c = { ip: ipOf(req), device: deviceName(req), token, s, me: s?.person_id ?? null, actor: s ? { me: s.person_id, agent: null } : null };
+    const c = { ip: ipOf(req), device: deviceName(req), token, s, agentHere: !!agentCookie(req), me: s?.person_id ?? null, actor: s ? { me: s.person_id, agent: null } : null };
     need(s || Object.hasOwn(guests, op), 'Please sign in.', 401, 'sign_in');
     if (s) core.limit(`api:${c.me}`, 3000, HOUR); else core.limit(`api:${c.ip}`, 600, HOUR);
     const body = await readObject(req), gone = new AbortController();
@@ -211,6 +239,10 @@ export function makeApp({ db, config, now }) {
   }
 
   // ---- The agents' door ------------------------------------------------------------------------------------
+  // For finding faults: which call, by which kind of program, how it went and how long it took. Never an id, a name of a person, an address or a text.
+  const word = (v, max = 40) => String(v ?? '').replace(/[^\w .:/()+-]/g, '').slice(0, max) || '-';
+  const note = (...parts) => { if (config.log !== false) console.log(new Date().toISOString(), ...parts); };
+  const program = (req) => word((req.headers['user-agent'] ?? '').split(/[ /]/)[0], 24);
   function agentOf(req) {
     const actor = agents.byToken(req.headers.authorization);
     if (actor) core.limit(`agent:${actor.agent.id}`, 2000, HOUR);
@@ -223,28 +255,18 @@ export function makeApp({ db, config, now }) {
   async function mcpDoor(req, res) {
     need(!req.headers.origin || req.headers.origin === config.origin, 'This request came from another page.', 403, 'wrong_origin');
     if (req.method !== 'POST') { res.writeHead(405, { ...baseHeaders, allow: 'POST' }); res.end(); return; }
-    const actor = agentOf(req);
-    if (!actor) { knock(req, res); return; }
+    const actor = agentOf(req), t0 = Date.now();
+    if (!actor) { note('mcp', req.headers.authorization ? 'an old or unknown key' : 'no key yet, pointed to the sign-in', program(req)); knock(req, res); return; }
     const gone = new AbortController();
     res.on('close', () => gone.abort());
     const msg = await readJson(req).catch((e) => { if (e instanceof Fail && e.status === 400) return null; throw e; });
-    const r = await mcp.handle(actor, msg, req.headers, gone.signal);
+    const r = await mcp.handle(actor, msg, req.headers, gone.signal), x = r.body, what = msg?.method === 'tools/call' ? msg.params?.name : /^events\//.test(msg?.method) ? msg.params?.name ?? '' : '';
+    if (msg?.method !== 'ping') note('mcp', word(msg?.method), word(what), x?.error ? `error ${x.error.code}${x.error.data?.reason ? ` ${word(x.error.data.reason)}` : ''}` : x?.result?.isError ? 'refused' : 'ok', `${Date.now() - t0} ms`, program(req));
     if (gone.signal.aborted) return;
     if (!agents.byToken(req.headers.authorization)) { knock(req, res); return; }
     if (r.body) sendJson(res, r.status, r.body); else { res.writeHead(r.status, baseHeaders); res.end(); }
   }
-  // For the listener program: waits until there is a move it has not handled yet.
-  async function agentWait(req, res) {
-    const actor = agentOf(req);
-    if (!actor) { knock(req, res); return; }
-    const b = await readObject(req), seen = new Set(Array.isArray(b.seen) ? b.seen.slice(0, 500).map(String) : []);
-    const gone = new AbortController();
-    res.on('close', () => gone.abort());
-    const fresh = () => { const m = core.moves(actor.me).filter((x) => !seen.has(x.key)); return m.length ? m : null; };
-    const moves = await core.waitUntil(actor.me, fresh, Math.min(Math.max(Number(b.seconds) || 0, 0), 50) * 1000, gone.signal);
-    if (gone.signal.aborted) return;
-    if (!agents.byToken(req.headers.authorization)) knock(req, res); else sendJson(res, 200, { moves: moves ?? [] });
-  }
+  const rest = makeRest({ core, tools, events, agents, config, agentOf, knock, readObject, sendJson, baseHeaders });
   const form = async (req) => {
     const type = req.headers['content-type'] || '', text = await readBody(req);
     if (/^application\/json\b/i.test(type)) { try { return JSON.parse(text) ?? {}; } catch { return {}; } }
@@ -261,6 +283,7 @@ export function makeApp({ db, config, now }) {
         const s = auth.session(cookieOf(req));
         need(s && ['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site']), 'Please sign in.', 401, 'sign_in');
         core.limit(`export:${s.person_id}`, 10, HOUR, 'You have downloaded this several times just now. Please try again in an hour.');
+        core.trace(s.person_id, null, 'exported');
         return sendJson(res, 200, core.exportAll(s.person_id), { 'content-disposition': 'attachment; filename="pearline.json"' });
       }
       need(req.method === 'POST', 'Not found.', 404);
@@ -270,11 +293,12 @@ export function makeApp({ db, config, now }) {
     // With a path, the standard puts it at the end: /.well-known/oauth-protected-resource/pearline/mcp
     const known = get && /^\/\.well-known\/oauth-(protected-resource|authorization-server)(\/.*)?$/.exec(path);
     if (known && ['', '/mcp', PATH, `${PATH}/mcp`].includes(known[2] ?? '')) return sendJson(res, 200, agents.metadata[known[1] === 'protected-resource' ? 'resource' : 'server'], OPEN);
-    if (req.method === 'POST' && path === '/oauth/register') return sendJson(res, 201, agents.register(await form(req), ipOf(req)), OPEN);
-    if (req.method === 'POST' && path === '/oauth/token') return sendJson(res, 200, agents.token(await form(req), ipOf(req)), { ...OPEN, pragma: 'no-cache' });
+    if (req.method === 'POST' && path === '/oauth/register') { const b = await form(req), out = agents.register(b, ipOf(req)); note('sign-in', 'registered', word(out.client_name), word(new URL(out.redirect_uris[0]).host), program(req)); return sendJson(res, 201, out, OPEN); }
+    if (req.method === 'POST' && path === '/oauth/token') { const b = await form(req); try { const out = agents.token(b, ipOf(req)); note('sign-in', word(b.grant_type), 'ok', program(req)); return sendJson(res, 200, out, { ...OPEN, pragma: 'no-cache' }); } catch (e) { note('sign-in', word(b.grant_type), 'refused', word(e.error ?? e.code), program(req)); throw e; } }
     if (req.method === 'POST' && path === '/oauth/revoke') { agents.revoke(await form(req)); return sendJson(res, 200, {}, OPEN); }
     if (req.method === 'POST' && path === '/agent/claim') return sendJson(res, 200, agents.claim(await readObject(req), ipOf(req)));
-    if (req.method === 'POST' && path === '/agent/wait') return agentWait(req, res);
+    if (path.startsWith('/v1/')) return rest(req, res, url, path);
+    if (get && path === '/.well-known/openai-apps-challenge') { const t = config.challenge?.(); need(t, 'Not found.', 404); res.writeHead(200, { ...baseHeaders, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(req.method === 'HEAD' ? undefined : t); }
     const side = /^\/s\/([A-Za-z0-9_-]{10,60})(?:\/(wait|do))?$/.exec(path) ?? /^\/(k)\/([A-Za-z0-9_-]{10,60})$/.exec(path);
     if (side && (get || req.method === 'POST')) {
       const gone = new AbortController();
@@ -287,13 +311,16 @@ export function makeApp({ db, config, now }) {
       res.writeHead(r.status, { ...baseHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, no-transform', 'content-security-policy': csp, 'x-robots-tag': 'noindex', 'content-length': b.length });
       return res.end(req.method === 'HEAD' ? undefined : b);
     }
-    const door = /^\/(talk)$|^\/([aio])\/([A-Za-z0-9_-]{10,60})$/.exec(path);
-    if (door && (get || req.method === 'POST')) {
-      const site = req.headers['sec-fetch-site'], from = req.headers.origin;
-      const r = await desks.handle(door[1] ?? door[2], door[3], { get, query: url.searchParams, read: () => form(req), ip: ipOf(req), agentToken: agentCookie(req), same: site ? site === 'same-origin' || site === 'none' : from === undefined || from === config.origin }); // browsers may send “Origin: null” from our own form; what counts is sec-fetch-site, which a page cannot fake
+    const door = /^\/(talk)$|^\/([ailo])\/([A-Za-z0-9_-]{10,60})(?:\/(t_[a-z0-9]{6,40}))?(?:\/(wait|do))?$/.exec(path);
+    if (door && (get || req.method === 'POST') && (door[2] === 'a' || (!door[4] && !door[5]))) {
+      const site = req.headers['sec-fetch-site'], from = req.headers.origin, gone = new AbortController();
+      res.on('close', () => gone.abort());
+      const r = await desks.handle(door[1] ?? door[2], door[3], { get, head: req.method === 'HEAD', sub: door[4], action: door[5], query: url.searchParams, signal: gone.signal, ua: req.headers['user-agent'] ?? '', json: url.searchParams.get('format') === 'json' || /^application\/json\b/i.test(req.headers.accept ?? ''), read: () => form(req), readJson: () => readObject(req), ip: ipOf(req), agentToken: agentCookie(req), signedIn: auth.session(cookieOf(req))?.person_id, same: site ? site === 'same-origin' || site === 'none' : from === undefined || from === config.origin }); // browsers may send “Origin: null” from our own form; what counts is sec-fetch-site, which a page cannot fake
+      if (gone.signal.aborted) return undefined;
       if (r) {
-        const cookies = [...(r.agent !== undefined ? [setAgent(String(r.agent).split('/').pop())] : []), ...(r.session ? [setCookie(auth.openSession(r.session, deviceName(req)))] : [])];
-        const head = { ...baseHeaders, 'referrer-policy': 'same-origin', 'cache-control': 'no-store, no-transform', 'x-robots-tag': 'noindex', ...(cookies.length ? { 'set-cookie': cookies } : {}) };
+        const cookies = [...(r.agent !== undefined && !r.json ? [setAgent(String(r.agent).split('/').pop())] : []), ...(r.session ? [setCookie(auth.openSession(r.session, deviceName(req)))] : [])]; if (r.session) core.trace(r.session, null, 'signed_in', { how: r.how ?? 'own page', device: deviceName(req) });
+        const head = { ...baseHeaders, 'referrer-policy': 'strict-origin', 'cache-control': 'no-store, no-transform', 'x-robots-tag': 'noindex', ...(cookies.length ? { 'set-cookie': cookies } : {}) }; // strict-origin: the address of a private page never travels along, and our own forms still say where they come from
+        if (r.json) return sendJson(res, r.status, r.json, head);
         if (r.go) { res.writeHead(r.status, { ...head, location: r.go }); return res.end(); }
         const b = Buffer.from(r.html); res.writeHead(r.status, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp, 'content-length': b.length }); return res.end(req.method === 'HEAD' ? undefined : b);
       }
@@ -317,13 +344,13 @@ export function makeApp({ db, config, now }) {
       if (e instanceof OauthFail) sendJson(res, e.status, { error: e.error, error_description: e.message }, OPEN);
       else if (e instanceof Fail) {
         if (e.status === 413) res.setHeader('connection', 'close');
-        if (/^\/(talk$|talk\?|[aio]\/)/.test(req.url)) {
+        if (/^\/(talk$|talk\?|[ailo]\/)/.test(req.url) && !/\/do$|[?&](json|move|format)=/.test(req.url)) {
           const b = Buffer.from(desks.problem(e.status === 404 ? 'Not here anymore' : 'That did not work', e.message)); res.writeHead(e.status, { ...baseHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, no-transform', 'content-security-policy': csp, 'x-robots-tag': 'noindex' }); res.end(b);
         } else if (/^\/[sk]\//.test(req.url) && !/\/do$|move=/.test(req.url)) {
           const b = Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pearline</title><link rel="stylesheet" href="${PATH}/assets/app.css"></head><body><main class="narrow"><h1>This page is not available</h1><p>${e.message.replace(/[<>&]/g, '')}</p></main></body></html>`);
           res.writeHead(e.status, { ...baseHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, no-transform', 'content-security-policy': csp }); res.end(b);
         } else if (req.url.startsWith('/oauth/')) sendJson(res, e.status, { error: e.status === 429 ? 'temporarily_unavailable' : 'invalid_request', error_description: e.message }, OPEN);
-        else sendJson(res, e.status, { error: e.message, code: e.code });
+        else sendJson(res, e.status, { error: e.message, code: e.code, ...(e.data ? { details: e.data } : {}) });
       } else if (e?.code !== 'ECONNRESET' && e?.message !== 'aborted') {
         console.error(new Date().toISOString(), 'error', req.method, `/${req.url.split(/[/?]/)[1]}`, // never more of the address: it can hold a private token
           e?.stack?.split('\n').slice(0, 3).join(' | '));
@@ -334,5 +361,6 @@ export function makeApp({ db, config, now }) {
   server.keepAliveTimeout = 65_000;
   server.setTimeout(100_000); // an answer nobody reads does not stay in memory
   server.maxConnections = 4000;
-  return { server, core, auth, agents, mcp, push, version };
+  server.on('close', () => { events.stop(); demo.stop(); });
+  return { server, core, auth, agents, mcp, tools, events, push, demo, version };
 }

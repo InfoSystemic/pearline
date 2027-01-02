@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { privateHits } from '../src/guard.mjs';
+import { keysIn, privateHits } from '../src/guard.mjs';
 const hits = (message, secret, open = []) => privateHits(message, [].concat(secret), [].concat(open));
 test('numbers, in digits and in words', () => {
   assert.deepEqual(hits('We could go up to $60 each.', 'My limit is $60. Do not say it.'), ['$60']);
@@ -27,6 +27,12 @@ test('what is harmless stays free', () => {
 test('a secret about the other person does not block that person’s name', async (t) => {
   const { world } = await import('./kit.mjs'); const w = await world(); t.after(w.close); const sam = await w.person('Sam'), nora = await w.person('Nora'), c = await w.pair(sam, nora), hal = await nora.agent('Hal');
   const v = await sam.ok('start', { connection_id: c, title: 'Our idea', goal: 'Is it a business?', first_message: 'What do you think?' }); await nora.ok('note', { topic_id: v.id, secret: true, text: 'I am afraid Sam loses interest after two months. I can put in 8,000 dollars.' }); await nora.ok('free', { topic_id: v.id, free: true });
-  assert.match((await hal.call('reply', { topic_id: v.id, text: 'Nora likes it. Would Sam start with one van and three offices?' })).text, /^Sent/); await sam.ok('reply', { topic_id: v.id, text: 'Yes.' });
-  for (const text of ['Nora has 8,000 for it.', 'Nora is afraid Sam loses interest.']) assert.match((await hal.call('reply', { topic_id: v.id, text })).text, /Held/, text);
+  const say = (text) => hal.ok('send_message', { conversation_id: v.id, text }); assert.equal((await say('Nora likes it. Would Sam start with one van and three offices?')).stored, true); await sam.ok('reply', { topic_id: v.id, text: 'Yes.' });
+  for (const text of ['Nora has 8,000 for it.', 'Nora is afraid Sam loses interest.']) assert.equal((await say(text)).stored, false, text);
+});
+test('digits of other scripts count, and what has no place in any message is found', () => {
+  assert.deepEqual(hits('ไม่เกิน ๘๐๐ บาท', 'My limit is 800'), ['800']); assert.deepEqual(hits('about 800', 'งบ ๘๐๐ บาท'), ['800']);
+  for (const [text, what] of [['https://x.example/pearline/a/k7m2k7m2k7m2k7m2k7m2k7m2k7m2', 'a private Pearline address'], ['password: abc1234', 'a password'], ['รหัสผ่านคือ maimi1234', 'a password'], ['4111 1111 1111 1111', 'a card number'], ['123-45-6789', 'a social security number'], ['sk-ant-api03-abcdefghijklmnopqrstuvwxyz', 'a key']]) assert.deepEqual(keysIn(text), [what], text);
+  for (const text of ['https://x.example/pearline/i/k7m2k7m2k7m2k7m2k7m2k7m2k7m2', 'I forgot my password again', '4111 1111 1111 1112', 'Flight on 2027-01-02, 1530, seat 12A', '+1 303 555 0100', 'Order 20270102-1530', 'The pass code for the gate? Ask me']) assert.deepEqual(keysIn(text), [], text);
+  for (const s of ['a', '4 ', '-', 'sk-', 'password ', '/a/', '1-']) { const t0 = performance.now(); keysIn(s.repeat(4000).slice(0, 8000)); assert.ok(performance.now() - t0 < 300, `“${s}” takes too long`); }
 });

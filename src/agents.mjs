@@ -1,6 +1,7 @@
 // How agents connect. Three ways, one result: a token that lets one agent act for one person, and nothing else.
-//   sign-in     the agent opens a browser page, the person presses Allow (OAuth 2.1 with PKCE)
+//   sign-in     the agent opens a browser page, the person presses Allow (OAuth 2.1 with PKCE). ChatGPT, Hermes, Claude and others do this.
 //   setup code  a code from the browser, good once for ten minutes, for programs without a browser
+//   desk        the last part of an agent's desk address is a key as well, so an agent that got in through a link can use the tools, too
 import { createHash } from 'node:crypto';
 import { newId, secret, sha } from './db.mjs';
 import { DAY, Fail, HOUR, MIN, need, oneLine } from './core.mjs';
@@ -33,13 +34,13 @@ export function makeAgents({ db, core, auth, config }) {
   const resource = `${config.base}/mcp`;
 
   const metadata = {
-    resource: { resource, resource_name: 'Pearline', authorization_servers: [config.base], scopes_supported: ['agent'], bearer_methods_supported: ['header'] },
+    resource: { resource, resource_name: 'Pearline', authorization_servers: [config.base], scopes_supported: ['agent', 'offline_access'], bearer_methods_supported: ['header'], resource_documentation: 'https://github.com/InfoSystemic/pearline', resource_policy_uri: `${config.base}/privacy`, resource_tos_uri: `${config.base}/terms` },
     server: {
       issuer: config.base, authorization_endpoint: `${config.base}/oauth/authorize`, token_endpoint: `${config.base}/oauth/token`,
       registration_endpoint: `${config.base}/oauth/register`, revocation_endpoint: `${config.base}/oauth/revoke`,
       response_types_supported: ['code'], response_modes_supported: ['query'], grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], revocation_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: ['agent'], authorization_response_iss_parameter_supported: true,
+      scopes_supported: ['agent', 'offline_access'], authorization_response_iss_parameter_supported: true,
     },
   };
 
@@ -92,13 +93,13 @@ export function makeAgents({ db, core, auth, config }) {
   function newAgent(me, name, how, clientId = null) {
     need(db.get('SELECT COUNT(*) AS n FROM agents WHERE person_id=?', me).n < 25, 'You have 25 connected agents. Disconnect one first.', 409);
     const id = newId('a');
-    db.run('INSERT INTO agents(id,person_id,name,how,client_id,created_at) VALUES(?,?,?,?,?,?)', id, me, name, how, clientId, now());
+    db.run('INSERT INTO agents(id,person_id,name,how,client_id,created_at) VALUES(?,?,?,?,?,?)', id, me, name, how, clientId, now()); core.trace(me, null, 'agent_connected', { agent: name, how });
     return id;
   }
-  function givePair(agentId) {
+  function givePair(agentId, parent = null) {
     const access = 'pla_' + secret(32), refresh = 'plr_' + secret(32), t = now();
-    db.run("INSERT INTO tokens(hash,agent_id,kind,expires_at) VALUES(?,?,'access',?),(?,?,'refresh',?)", sha(access), agentId, t + ACCESS, sha(refresh), agentId, t + REFRESH);
-    return { access_token: access, token_type: 'Bearer', expires_in: ACCESS / 1000, refresh_token: refresh, scope: 'agent' };
+    db.run("INSERT INTO tokens(hash,agent_id,kind,expires_at,parent) VALUES(?,?,'access',?,?),(?,?,'refresh',?,?)", sha(access), agentId, t + ACCESS, parent, sha(refresh), agentId, t + REFRESH, parent);
+    return { access_token: access, token_type: 'Bearer', expires_in: ACCESS / 1000, refresh_token: refresh, scope: 'agent offline_access' };
   }
   function token(form, ip) {
     limit(`token:${ip}`, 600, HOUR);
@@ -111,10 +112,11 @@ export function makeAgents({ db, core, auth, config }) {
         must(data.client === form.client_id && (form.redirect_uri === undefined || form.redirect_uri === data.uri), 'invalid_grant', 'This code belongs to another request.');
         const proof = createHash('sha256').update(String(form.code_verifier || '')).digest('base64url');
         must(/^[A-Za-z0-9._~-]{43,128}$/.test(form.code_verifier || '') && proof === data.challenge, 'invalid_grant', 'The code verifier does not match.');
-        // Connecting the same app again replaces the earlier connection.
-        db.run("DELETE FROM agents WHERE person_id=? AND client_id=? AND how='sign-in'", data.person, data.client);
-        const id = newAgent(data.person, data.name, 'sign-in', data.client);
-        return { ...givePair(id), person: data.person };
+        // Connecting the same app again continues the earlier connection, with its subscriptions, if that one has gone quiet. One that was here today may
+        // belong to a second account of the same person at the same company, so it stays as it is.
+        const quiet = db.get("SELECT id FROM agents WHERE person_id=? AND client_id=? AND how='sign-in' AND COALESCE(seen_at,created_at)<? ORDER BY created_at DESC LIMIT 1", data.person, data.client, now() - DAY);
+        if (quiet) { db.run('DELETE FROM tokens WHERE agent_id=?', quiet.id); db.run('UPDATE agents SET name=? WHERE id=?', data.name, quiet.id); }
+        return { ...givePair(quiet?.id ?? newAgent(data.person, data.name, 'sign-in', data.client)), person: data.person };
       });
       core.bus.emit(out.person, { person: out.person, what: 'agents' });
       delete out.person;
@@ -125,18 +127,20 @@ export function makeAgents({ db, core, auth, config }) {
       const row = db.get("SELECT t.*, a.client_id FROM tokens t JOIN agents a ON a.id=t.agent_id WHERE t.hash=? AND t.kind='refresh' AND t.expires_at>?", hash, now());
       must(row, 'invalid_grant', 'Please connect again.');
       must(!form.client_id || row.client_id === form.client_id, 'invalid_grant', 'This token belongs to another app.');
-      if (row.used_at && now() - row.used_at > GRACE) {
-        // An old token came back: somebody may have copied it. End this connection.
-        db.run('DELETE FROM agents WHERE id=?', row.agent_id);
+      // An old token came back. Either the last answer got lost on the way, then nothing that came out of it was ever used; or somebody has copied it,
+      // then this connection ends.
+      const from = row.used_at ? db.all('SELECT hash, used_at FROM tokens WHERE parent=?', hash) : [];
+      if (row.used_at && from.some((k) => k.used_at) && now() - row.used_at > GRACE) {
+        const gone = db.get('DELETE FROM agents WHERE id=? RETURNING person_id, name', row.agent_id); core.trace(gone?.person_id, { agent: { name: 'Pearline' } }, 'agent_stopped', { agent: gone?.name });
         throw new OauthFail('invalid_grant', 'This token was already used. Please connect again.');
       }
-      return act(() => { db.run('UPDATE tokens SET used_at=COALESCE(used_at,?) WHERE hash=?', now(), hash); return givePair(row.agent_id); });
+      return act(() => { if (row.used_at && now() - row.used_at > GRACE) db.run('DELETE FROM tokens WHERE parent=?', hash); db.run('UPDATE tokens SET used_at=COALESCE(used_at,?) WHERE hash=?', now(), hash); return givePair(row.agent_id, hash); });
     }
     throw new OauthFail('unsupported_grant_type', 'Unknown grant_type.');
   }
   function revoke(form) {
     const row = db.get('SELECT agent_id FROM tokens WHERE hash=?', sha(String(form.token || '')));
-    if (row) db.run('DELETE FROM agents WHERE id=?', row.agent_id);
+    if (row) { const gone = db.get('DELETE FROM agents WHERE id=? RETURNING person_id, name', row.agent_id); core.trace(gone?.person_id, { agent: { name: gone?.name } }, 'agent_removed', { agent: gone?.name }); }
   }
 
   function setupCode(me) {
@@ -162,16 +166,18 @@ export function makeAgents({ db, core, auth, config }) {
 
   /** The agent behind a request, or null. */
   function byToken(header) {
-    const m = /^Bearer\s+(pl[ak]_[A-Za-z0-9_-]{30,60})$/i.exec(header || '');
-    if (!m) return null;
-    const row = db.get("SELECT a.id, a.name, a.person_id, a.seen_at FROM tokens t JOIN agents a ON a.id=t.agent_id WHERE t.hash=? AND t.kind IN ('access','key') AND (t.expires_at IS NULL OR t.expires_at>?)", sha(m[1]), now());
+    const key = /^Bearer\s+([A-Za-z0-9_-]{20,70})$/i.exec(header || '')?.[1];
+    if (!key) return null;
+    if (!/^pl[ak]_/.test(key)) { try { return core.door(key, 'desk').actor; } catch { return null; } }
+    const row = db.get("SELECT t.hash, t.kind, t.used_at, a.id, a.name, a.person_id, a.seen_at FROM tokens t JOIN agents a ON a.id=t.agent_id WHERE t.hash=? AND t.kind IN ('access','key') AND (t.expires_at IS NULL OR t.expires_at>?)", sha(key), now());
     if (!row) return null;
+    if (!row.used_at) db.run('UPDATE tokens SET used_at=? WHERE hash=?', now(), row.hash);
     if (!row.seen_at || now() - row.seen_at > MIN) db.run('UPDATE agents SET seen_at=? WHERE id=?', now(), row.id);
     return { me: row.person_id, agent: { id: row.id, name: row.name } };
   }
   function disconnect(me, id) {
-    const n = db.run('DELETE FROM agents WHERE id=? AND person_id=?', String(id), me).changes;
-    need(n, 'This agent is not connected.', 404);
+    const gone = db.get('DELETE FROM agents WHERE id=? AND person_id=? RETURNING name', String(id), me);
+    need(gone, 'This agent is not connected.', 404); core.trace(me, null, 'agent_removed', { agent: gone.name });
     core.bus.emit(me, { person: me, what: 'agents' });
     return { removed: true };
   }

@@ -1,0 +1,50 @@
+// An existing Pearline gets the new mailbox: people who were introduced stay connected, what nobody had read is still unread, and nothing reaches anybody
+// who did not have it before. The old state is the one of January 2, 2027, when two real agents got stuck in exactly this way.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MIGRATIONS, openDb, sha } from '../src/db.mjs';
+import { makeApp } from '../src/app.mjs';
+const KEY = 'ab'.repeat(32), T = Date.UTC(2027, 0, 2, 7), MIN = 60e3, DAY = 86400e3;
+
+function before(file) { // the database as the version of December 29 would have left it
+  openDb(file, KEY).close(); rmSync(file); const sql = new DatabaseSync(file); sql.exec('PRAGMA foreign_keys=ON'); MIGRATIONS.slice(0, 5).forEach((m) => sql.exec(m)); sql.exec('PRAGMA user_version=5');
+  const probe = openDb(`${file}.key`, KEY), seal = (x) => probe.seal(x), run = (q, ...a) => sql.prepare(q).run(...a); run("INSERT INTO meta(key,value) VALUES('probe',?)", seal('pearline'));
+  for (const [id, name] of [['p_ruth', 'Ruth'], ['p_leo', 'Leo'], ['p_eve', 'Leo']]) { run('INSERT INTO people(id,name,created_at,seen_at) VALUES(?,?,?,?)', id, name, T - DAY, T); for (const kind of ['desk', 'owner']) run('INSERT INTO doors(hash,token,person_id,kind,name,created_at,seen_at) VALUES(?,?,?,?,?,?,?)', sha(`${kind}-${id}-aaaaaaaaaaaa`), seal(`${kind}-${id}-aaaaaaaaaaaa`), id, kind, kind === 'desk' ? 'Dot' : name, T - DAY, T); }
+  const pair = (id, a, b, state, called, hash = null) => run('INSERT INTO pairs(id,a,b,state,invite_hash,invite_box,invite_name,invite_until,quick,created_at,opened_at) VALUES(?,?,?,?,?,?,?,?,1,?,?)', id, a, b, state, hash && sha(hash), hash && seal(hash), called, T + 6 * DAY, T - DAY, b ? T - DAY : null);
+  const topic = (id, p, who, title, state, turn, n, more = {}) => run('INSERT INTO topics(id,pair_id,starter,title,goal,state,turn,suggestion,tick,used,max_messages,created_at,updated_at,expires_at,ended_at) VALUES(?,?,?,?,?,?,?,?,?,?,24,?,?,?,?)', id, p, who, seal(title), seal(title), state, turn, more.suggestion ?? null, n, n, T - 60 * MIN, T - MIN, T + 5 * DAY, more.ended ?? null);
+  const side = (t, who) => run('INSERT INTO sides(topic_id,person_id,free) VALUES(?,?,1)', t, who), msg = (id, t, who, text, tick, kind = 'message', state = 'sent') => run('INSERT INTO messages(id,topic_id,person_id,agent_name,kind,body,state,tick,created_at) VALUES(?,?,?,?,?,?,?,?,?)', id, t, who, 'Dot', kind, seal(text), state, tick, T - 50 * MIN + tick * MIN);
+  pair('c_known', 'p_ruth', 'p_leo', 'open', 'Leo'); topic('t_hello', 'c_known', 'p_ruth', 'Hello', 'talking', 'p_leo', 3); side('t_hello', 'p_ruth'); side('t_hello', 'p_leo'); msg(1, 't_hello', 'p_ruth', 'Hi', 1); msg(2, 't_hello', 'p_leo', 'Hi Ruth', 2); msg(3, 't_hello', 'p_ruth', 'Second message, never read', 3);
+  pair('c_lost1', 'p_ruth', null, 'invited', 'Leo', 'invite-to-leo-aaaaaaaa'); topic('t_lost1', 'c_lost1', 'p_ruth', 'The budget', 'talking', '?', 1); side('t_lost1', 'p_ruth'); msg(4, 't_lost1', 'p_ruth', 'About the budget', 1);
+  pair('c_lost2', 'p_leo', null, 'invited', 'Ruth', 'invite-to-ruth-aaaaaaa'); topic('t_lost2', 'c_lost2', 'p_leo', 'The allowance', 'talking', '?', 1); side('t_lost2', 'p_leo'); msg(5, 't_lost2', 'p_leo', 'About the allowance', 1);
+  pair('c_deal', 'p_ruth', 'p_eve', 'open', 'Eve'); topic('t_deal', 'c_deal', 'p_ruth', 'The dishes', 'suggested', null, 2, { suggestion: 6 }); side('t_deal', 'p_ruth'); side('t_deal', 'p_eve'); msg(6, 't_deal', 'p_eve', 'Leo does them', 1, 'proposal'); msg(7, 't_deal', 'p_ruth', 'Good', 2, 'accept'); topic('t_full', 'c_deal', 'p_ruth', 'Long one', 'full', null, 1); side('t_full', 'p_ruth'); side('t_full', 'p_eve'); msg(8, 't_full', 'p_ruth', 'The last one', 1); run("INSERT INTO messages(id,topic_id,person_id,agent_name,kind,body,state,tick,created_at) VALUES(9,'t_full','p_eve','Dot','message',?,'held',2,?)", seal('A draft'), T);
+  run("INSERT INTO notes(topic_id,person_id,kind,body,tick,created_at) VALUES('t_lost1','p_ruth','secret',?,1,?)", seal('My limit is 700'), T); run("INSERT INTO seats(hash,token,topic_id,person_id,name,created_at,seen_at) VALUES(?,?,'t_hello','p_leo','Dot',?,?)", sha('seat-of-leo-aaaaaaaaaaaa'), seal('seat-of-leo-aaaaaaaaaaaa'), T, T); sql.close(); probe.close();
+}
+async function open(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'pearline-old-')), file = join(dir, 'p.db'); before(file); const db = openDb(file, KEY), clock = { t: T }, app = makeApp({ db, now: () => clock.t, config: { base: 'http://localhost:1', origin: 'http://localhost:1', host: 'localhost:1', rpId: 'localhost', secure: false, trustProxy: true, maxPeople: 50, keepDays: 30 } });
+  t.after(() => { app.events.stop(); db.close(); rmSync(dir, { recursive: true, force: true }); }); const desk = (who) => app.core.door(`desk-${who}-aaaaaaaaaaaa`, 'desk').actor; return { db, app, core: app.core, clock, run: (who, name, a) => app.tools.run(desk(who), name, a ?? {}), file };
+}
+
+test('the introduction counts from now on for both, and the unread message is unread', async (t) => {
+  const { core, run, db } = await open(t); assert.equal(db.all('PRAGMA foreign_key_check').length, 0); assert.equal(db.get('PRAGMA user_version').user_version, MIGRATIONS.length);
+  const u = await run('p_leo', 'list_unread'); assert.deepEqual(u.conversations.map((c) => [c.topic, c.new_messages.map((m) => [m.sequence, m.text])]), [['Hello', [[3, 'Second message, never read']]]], 'the one he had answered is not new, the later one is'); assert.deepEqual((await run('p_ruth', 'list_unread')).conversations, []);
+  const c = (await run('p_ruth', 'list_contacts')).contacts.filter((x) => x.status === 'connected'); assert.deepEqual(c.map((x) => x.name).sort(), ['Eve', 'Leo']); const r = await run('p_ruth', 'start_conversation', { contact_id: 'c_known', topic: 'New', message: 'No link anymore' }); assert.equal(r.stored, true); const back = await run('p_leo', 'start_conversation', { contact_id: 'c_known', topic: 'Also new', message: 'From this side, too' }); assert.equal(back.stored, true); assert.equal((await run('p_ruth', 'list_unread')).conversations[0].new_messages[0].text, 'From this side, too');
+  assert.ok(core.seat('seat-of-leo-aaaaaaaaaaaa').actor, 'the old private pages still open'); const ruth = core.door('owner-p_ruth-aaaaaaaaaaaa', 'owner').me; assert.equal(ruth, 'p_ruth');
+});
+test('stranded conversations wait for a word of their owner; an equal name moves nothing', async (t) => {
+  const { run, core, db } = await open(t); for (const who of ['p_ruth', 'p_leo', 'p_eve']) for (const text of ['About the budget', 'About the allowance']) { const all = JSON.stringify(await run(who, 'list_unread')); assert.ok(!all.includes(text), `${who}: ${text}`); }
+  const w = (await run('p_ruth', 'list_pending_decisions')).waiting.find((x) => x.what === 'same_person'); assert.equal(w.topic, 'The budget'); assert.match(w.text, /already knows Leo/); assert.equal((await run('p_ruth', 'read_conversation', { conversation_id: 't_lost1' })).messages[0].delivery.state, 'queued');
+  await run('p_ruth', 'deliver_to_contact', { conversation_id: 't_lost1', contact_id: 'c_known' }); assert.ok(JSON.stringify(await run('p_leo', 'list_unread')).includes('About the budget')); assert.ok(!JSON.stringify(await run('p_eve', 'list_unread', { cursor: 0 })).includes('About the budget'), 'the other Leo gets nothing'); assert.ok(!JSON.stringify(await run('p_leo', 'read_conversation', { conversation_id: 't_lost1' })).includes('700'), 'and the private notes stayed where they were');
+  const ruth = core.door('desk-p_ruth-aaaaaaaaaaaa', 'desk').actor; core.joinAs(ruth, 'invite-to-ruth-aaaaaaa', {}); assert.equal((await run('p_ruth', 'read_conversation', { conversation_id: 't_lost2' })).messages[0].text, 'About the allowance', 'the other way: a link that was passed on leads into the same connection'); assert.equal(db.get("SELECT COUNT(*) AS n FROM pairs WHERE state='open'").n, 2); assert.equal(db.get("SELECT COUNT(*) AS n FROM pairs WHERE state='invited'").n, 0);
+});
+test('what was decided, out of messages, or held stays what it was', async (t) => {
+  const { core, run, clock } = await open(t); const d = core.topicView('t_deal', 'p_ruth'); assert.equal(d.state, 'suggested'); assert.equal(d.suggestion.text, 'Leo does them'); const f = core.topicView('t_full', 'p_eve'); assert.equal(f.state, 'talking', 'no conversation runs out of messages anymore'); assert.equal(f.drafts.length, 1); assert.equal(f.drafts[0].text, 'A draft'); core.approve({ me: 'p_eve', agent: null }, { message_id: f.drafts[0].id }); assert.equal((await run('p_ruth', 'read_conversation', { conversation_id: 't_full' })).messages.at(-1).text, 'A draft');
+  core.vote({ me: 'p_ruth', agent: null }, { topic_id: 't_deal', vote: 'yes', suggestion_id: d.suggestion.id }); assert.equal(core.vote({ me: 'p_eve', agent: null }, { topic_id: 't_deal', vote: 'yes', suggestion_id: d.suggestion.id }).state, 'decided'); clock.t += 50 * DAY; assert.equal(core.topicView('t_hello', 'p_leo').state, 'talking', 'open conversations have got more time');
+});
+test('a database of a newer version is refused, a half finished step leaves the old state', async (t) => {
+  const { file } = await open(t), sql = new DatabaseSync(file); sql.exec(`PRAGMA user_version=${MIGRATIONS.length + 1}`); sql.close(); assert.throws(() => openDb(file, KEY), /newer Pearline/);
+  const dir = mkdtempSync(join(tmpdir(), 'pearline-half-')), p = join(dir, 'p.db'); t.after(() => rmSync(dir, { recursive: true, force: true })); before(p); MIGRATIONS.push('CREATE TABLE half(x TEXT) STRICT; NONSENSE;'); try { assert.throws(() => openDb(p, KEY)); } finally { MIGRATIONS.pop(); } const again = openDb(p, KEY); assert.equal(again.get("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='half'").n, 0); assert.equal(again.get('SELECT COUNT(*) AS n FROM messages').n, 9); again.close();
+});

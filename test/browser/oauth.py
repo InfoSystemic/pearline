@@ -1,17 +1,28 @@
-"""A real agent program signs in through the Allow page. Usage: oauth.py URL codex|hermes"""
-import os, re, subprocess, sys, tempfile, time
+"""The way ChatGPT connects: finds the sign-in, registers itself, sends the person to our page, gets a token, sees tools and events. oauth.py URL SHOTS
+A new person creates an account with a (simulated) passkey. CLEAN=1 deletes it at the end. REDIRECT is ChatGPT's own address; the browser is stopped before it gets there."""
+import base64, hashlib, json, os, secrets, sys, time, urllib.parse, urllib.request
 from playwright.sync_api import sync_playwright
-URL, KIND = sys.argv[1].rstrip('/'), sys.argv[2]; home = tempfile.mkdtemp(prefix='pearline-oauth-'); env = {**os.environ, 'CODEX_HOME': home, 'HERMES_HOME': home, 'BROWSER': 'true', 'DISPLAY': ''}
-cmd = {'codex': ['codex', 'mcp', 'add', 'pearline', '--url', f'{URL}/mcp'], 'hermes': ['hermes', 'mcp', 'add', 'pearline', '--url', f'{URL}/mcp', '--auth', 'oauth']}[KIND]
+URL, OUT = sys.argv[1].rstrip('/'), sys.argv[2]; CB = 'https://chatgpt.com/connector_platform_oauth_redirect'; t0 = time.time()
+def http(u, data=None, head=None, form=False):
+    r = urllib.request.Request(u, None if data is None else (urllib.parse.urlencode(data) if form else json.dumps(data)).encode(), {'user-agent': 'openai-mcp/1.0.0 (test)', **({} if data is None else {'content-type': 'application/x-www-form-urlencoded' if form else 'application/json'}), **(head or {})})
+    try: x = urllib.request.urlopen(r, timeout=20); return x.status, json.loads(x.read() or b'{}'), x.headers
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}'), e.headers
+s, _, h = http(URL + '/mcp', {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}}); assert s == 401; meta = h['www-authenticate'].split('resource_metadata="')[1].split('"')[0]; print('401, points to', meta)
+_, res, _ = http(meta); issuer = res['authorization_servers'][0]; p = urllib.parse.urlparse(issuer); assert res['resource'] == URL + '/mcp'
+_, srv, _ = http(f'{p.scheme}://{p.netloc}/.well-known/oauth-authorization-server{p.path}'); assert srv['issuer'] == issuer and 'S256' in srv['code_challenge_methods_supported'] and srv['authorization_response_iss_parameter_supported'] and 'none' in srv['token_endpoint_auth_methods_supported']
+s, reg, _ = http(srv['registration_endpoint'], {'client_name': 'ChatGPT', 'redirect_uris': [CB], 'grant_types': ['authorization_code', 'refresh_token'], 'response_types': ['code'], 'token_endpoint_auth_method': 'none', 'scope': 'agent offline_access'}); assert s == 201, reg
+v = secrets.token_urlsafe(48); q = {'response_type': 'code', 'client_id': reg['client_id'], 'redirect_uri': CB, 'state': 'st-1', 'scope': 'agent offline_access', 'code_challenge': base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b'=').decode(), 'code_challenge_method': 'S256', 'resource': res['resource']}
 with sync_playwright() as pw:
-    b = pw.chromium.launch(); p = b.new_page(); p.set_default_timeout(9000); p.goto(URL + '/start'); p.get_by_label('What is it about?').fill('Test'); p.get_by_label('Your name').fill('Maya'); p.get_by_label('Their name').fill('Jules'); p.get_by_role('button', name='Start', exact=True).click(); p.get_by_role('heading', name='Send Jules this link').wait_for()
-    log = open(f'{home}/log', 'w+'); run = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.PIPE, text=True); link = None
-    for _ in range(120):
-        m = re.search(r'https?://\S+/oauth/authorize\?\S+', open(f'{home}/log').read().replace('\n', '')) or re.search(r'https?://\S+/oauth/authorize\?\S+', open(f'{home}/log').read())
-        if m: link = m.group(0); break
-        time.sleep(.25)
-    if not link: print('no sign-in address. The program said:', open(f'{home}/log').read()[-900:]); run.kill(); sys.exit(1)
-    p.goto(link); p.get_by_role('button', name='Allow').wait_for(); print(p.locator('h1').inner_text(), '|', p.locator('.fine').inner_text()[:90]); p.get_by_role('button', name='Allow').click(); p.wait_for_timeout(1500); print('back at:', p.url.split('?')[0])
-    try: run.communicate(input='y\n', timeout=25)
-    except subprocess.TimeoutExpired: run.kill()
-    p.goto(URL + '/app/agents'); p.wait_for_timeout(600); print('Pearline shows:', p.locator('.list').first.inner_text().replace('\n', ' | ')); print('program:', re.sub(r'\s+', ' ', open(f'{home}/log').read())[-330:]); b.close()
+    b = pw.chromium.launch(); c = b.new_context(viewport={'width': 390, 'height': 844}); page = c.new_page(); page.set_default_timeout(10000); page.on('dialog', lambda d: d.accept()); bad = []; page.on('pageerror', lambda e: bad.append(str(e)[:200]))
+    cdp = c.new_cdp_session(page); cdp.send('WebAuthn.enable'); cdp.send('WebAuthn.addVirtualAuthenticator', {'options': {'protocol': 'ctap2', 'transport': 'internal', 'hasResidentKey': True, 'hasUserVerification': True, 'isUserVerified': True, 'automaticPresenceSimulation': True}})
+    page.route('https://chatgpt.com/**', lambda r: r.fulfill(status=200, body='back at the app')); page.goto(srv['authorization_endpoint'] + '?' + urllib.parse.urlencode(q)); page.get_by_role('heading', name='Connect ChatGPT').wait_for(); page.screenshot(path=f'{OUT}/oauth-1.png', full_page=True)
+    page.get_by_label('Your name').fill('Maya (test)'); page.get_by_role('button', name='Create my account').click(); page.get_by_role('heading', name='May ChatGPT speak for you?').wait_for(); page.screenshot(path=f'{OUT}/oauth-2.png', full_page=True); page.get_by_role('button', name='Allow').click(); page.wait_for_url('https://chatgpt.com/**'); back = urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query); assert back['state'] == ['st-1'] and back['iss'] == [issuer], back
+    s, tok, _ = http(srv['token_endpoint'], {'grant_type': 'authorization_code', 'code': back['code'][0], 'client_id': reg['client_id'], 'redirect_uri': CB, 'code_verifier': v, 'resource': res['resource']}, form=True); assert s == 200 and tok['refresh_token'], tok; print(f'{time.time() - t0:.1f} s: signed in, token for {tok["expires_in"]} s, scope {tok["scope"]}')
+    n = [0]
+    def rpc(method, params=None, t=None): n[0] += 1; s, r, _ = http(URL + '/mcp', {'jsonrpc': '2.0', 'id': n[0], 'method': method, 'params': params or {}}, {'authorization': 'Bearer ' + (t or tok['access_token']), 'accept': 'application/json, text/event-stream'}); assert s == 200 and 'result' in r, (method, s, r); return r['result']
+    i = rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'openai-mcp', 'version': '1.0.0'}}); assert 'events' in i['capabilities']; print('tools', len(rpc('tools/list')['tools']), 'events', [e['name'] for e in rpc('events/list')['events']], 'profile', rpc('tools/call', {'name': 'get_profile', 'arguments': {}})['structuredContent']['name'])
+    s, two, _ = http(srv['token_endpoint'], {'grant_type': 'refresh_token', 'refresh_token': tok['refresh_token'], 'client_id': reg['client_id']}, form=True); assert s == 200; rpc('tools/list', t=two['access_token']); print('refreshed')
+    page.goto(URL + '/app/agents'); page.get_by_text('ChatGPT', exact=True).first.wait_for(); page.screenshot(path=f'{OUT}/oauth-3.png', full_page=True)
+    if os.environ.get('CLEAN'): page.goto(URL + '/app/settings'); page.get_by_role('button', name='Delete my account').click(); page.get_by_text('Everything is deleted.').wait_for(); s, _, _ = http(URL + '/mcp', {'jsonrpc': '2.0', 'id': 99, 'method': 'tools/list'}, {'authorization': 'Bearer ' + two['access_token']}); assert s == 401; print('test account deleted, its token opens nothing anymore')
+    b.close()
+print('no problems' if not bad else bad)

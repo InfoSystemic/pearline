@@ -1,5 +1,5 @@
 // How people sign in: a passkey (Face ID, fingerprint, device PIN), or a code by email if a mail account is set up.
-import { createPublicKey, createHash, randomInt, timingSafeEqual, verify } from 'node:crypto';
+import { createPublicKey, createHash, randomInt, scryptSync, timingSafeEqual, verify } from 'node:crypto';
 import { newId, secret, sha } from './db.mjs';
 import { DAY, Fail, HOUR, MIN, need, oneLine } from './core.mjs';
 
@@ -193,6 +193,19 @@ export function makeAuth({ db, core, config, mail }) {
     });
   }
 
+  // ---- A name and a password, for demo accounts only ----------------------------------------------------------
+  // Whoever reviews an app for a directory has to get in without a phone, a mailbox or a passkey. The file lists such accounts: {"login": {"person": "p_...",
+  // "salt": "...", "hash": "..."}}. People who use Pearline never have a password.
+  const demo = () => { const r = config.review?.(); return r && typeof r === 'object' ? r : null; }, NO = { salt: '00', hash: '00'.repeat(32) };
+  const passwordOn = () => !!demo() && Object.keys(demo()).length > 0;
+  function passwordUse({ login, password, ip }) {
+    need(passwordOn(), 'Not found.', 404); limit(`password:${ip}`, 20, HOUR); limit('password', 200, HOUR);
+    const name = String(login ?? '').trim().toLowerCase().slice(0, 80), a = Object.hasOwn(demo(), name) ? demo()[name] : null, { salt, hash } = a ?? NO;
+    const ok = same(scryptSync(String(password ?? '').slice(0, 200), Buffer.from(salt, 'hex'), 32), Buffer.from(hash, 'hex'));
+    need(a && ok && core.person(a.person), 'This name and password do not fit.', 401, 'wrong_password');
+    return { person: a.person };
+  }
+
   const sessions = (me, current) => db.all('SELECT hash,label,created_at,seen_at FROM sessions WHERE person_id=? ORDER BY seen_at DESC', me)
     .map((s) => ({ id: s.hash.slice(0, 16), label: s.label, created_at: s.created_at, seen_at: s.seen_at, current: s.hash === current }));
   const signOutOthers = (me, current) => { db.run('DELETE FROM sessions WHERE person_id=? AND hash<>?', me, current); return sessions(me, current); };
@@ -200,5 +213,5 @@ export function makeAuth({ db, core, config, mail }) {
   // Somebody who starts right away, without a passkey. This browser remembers them; they can add a passkey later.
   const newGuest = (name) => newPerson(oneLine(name, 40, 'Your name'));
 
-  return { newGuest, openSession, session, closeSession, sessions, signOutOthers, giveCode, lookCode, useCode, passkeyNew, passkeyMake, passkeyAsk, passkeyUse, passkeys, removePasskey, deviceLink, peekDevice, emailStart, emailFinish };
+  return { passwordOn, passwordUse, newGuest, openSession, session, closeSession, sessions, signOutOthers, giveCode, lookCode, useCode, passkeyNew, passkeyMake, passkeyAsk, passkeyUse, passkeys, removePasskey, deviceLink, peekDevice, emailStart, emailFinish };
 }

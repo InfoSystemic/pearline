@@ -56,35 +56,46 @@ export function makePush({ db, core, config, fetch: doFetch = fetch }) {
     return res.status;
   }
 
-  // The lock screen shows who and what is needed, never what was written.
+  // The lock screen shows who and what is needed, never what was written. People hear only of what needs them; everything else goes to their agent.
   const TEXT = {
     joined: (n) => [`${n.who} accepted your invitation`, 'Confirm it is them, and you can start.'],
-    opened: (n) => [`${n.who} opened your link`, 'Your agents can talk now.'],
-    confirmed: (n) => [`You are connected with ${n.who}`, 'Your agents can talk now.'],
+    opened: (n) => [`${n.who} opened your link`, 'You are connected now. Your agents can write to each other.'],
+    confirmed: (n) => [`You are connected with ${n.who}`, 'Your agents can write to each other now.'],
     held: () => ['Your agent wrote a message', 'Read it and press Send.'],
     suggestions: () => ['Your agent suggests things to save about you', 'You confirm each one.'],
     question: () => ['Your agent has a question', 'Only you see it.'],
-    topic: (n) => (n.who ? [`${n.who} started a topic with you`, 'See what it is about.'] : null),
     suggested: () => ['There is a suggestion', 'The agents agree. Now you decide.'],
     people: () => ['The agents need you', 'They cannot decide this alone.'],
-    full: () => ['The agents used all their messages', 'Give them more, or decide yourself.'],
     decided: (n) => ['Decided', n.who ? `You and ${n.who} both said yes.` : 'Both of you said yes.'],
   };
+  const alone = (me) => !core.agentsOf(me).length && !core.desksOf(me).length; // somebody who answers in person wants to hear about every message
+  // A contact the person has muted rings no phone either.
+  const hushed = (n) => { const p = n.topic ? db.get('SELECT p.* FROM pairs p JOIN topics t ON t.pair_id=p.id WHERE t.id=?', n.topic) : n.pair ? db.get('SELECT * FROM pairs WHERE id=?', n.pair) : null; return core.quiet(p, n.person); };
   const watching = new Map(); // people with Pearline open in front of them right now
   const arrive = (me) => watching.set(me, (watching.get(me) ?? 0) + 1);
   const leave = (me) => { const n = (watching.get(me) ?? 1) - 1; if (n > 0) watching.set(me, n); else watching.delete(me); };
 
   core.bus.on('*', (n) => {
     let made = TEXT[n.what]?.(n);
-    // Somebody who answers in person, without an agent, also wants to hear about every reply.
-    if (!made && ['reply', 'continue'].includes(n.what) && n.who && !core.agentsOf(n.person).length) made = [`${n.who} answered`, 'It is your move.'];
-    if (!made || watching.has(n.person)) return;
-    for (const r of db.all('SELECT endpoint_hash,data FROM push WHERE person_id=?', n.person)) {
-      deliver(r.endpoint_hash, JSON.parse(db.open(r.data)), { title: made[0], body: made[1], url: `${config.path}${n.topic ? `/app/t/${n.topic}` : '/app'}`, tag: n.topic ?? n.pair ?? 'pearline' })
-        .catch((e) => console.error('push failed:', e.name));
-    }
+    if (!made && ['reply', 'continue', 'topic'].includes(n.what) && n.who && alone(n.person)) made = [`${n.who} wrote to you`, 'Read it and answer when you like.'];
+    if (!made || watching.has(n.person) || (!['held', 'question'].includes(n.what) && hushed(n))) return;
+    push(n.person, made, n.topic ? `/app/t/${n.topic}` : '/app', n.topic ?? n.pair ?? 'pearline');
   });
-  return { publicKey, subscribe, unsubscribe, arrive, leave, deliver };
+  function push(who, [title, body], path, tag) {
+    for (const r of db.all('SELECT endpoint_hash,data FROM push WHERE person_id=?', who)) {
+      deliver(r.endpoint_hash, JSON.parse(db.open(r.data)), { title, body, url: `${config.path}${path}`, tag }).catch((e) => console.error('push failed:', e.name));
+    }
+  }
+  // An agent that nothing can wake: if something has been lying in its inbox for ten minutes, its person hears of it, at most once in six hours.
+  function nudge() {
+    const t = core.now(), old = t - 600_000;
+    for (const r of db.all("SELECT e.person_id AS who, e.pair_id AS pair, COUNT(*) AS n FROM events e WHERE e.what='message' AND e.done_at IS NULL AND e.got_at IS NULL AND e.ack_at IS NULL AND e.seen_at IS NULL AND e.at<? AND e.at>? AND e.person_id IN (SELECT person_id FROM push) GROUP BY e.person_id, e.pair_id", old, t - 86_400_000)) {
+      const p = core.pairOf(r.pair, r.who); if (alone(r.who) || core.quiet(p, r.who) || core.wokenBy(r.who, p) || watching.has(r.who)) continue;
+      try { core.limit(`nudge:${r.who}`, 1, 21_600_000); } catch { continue; }
+      push(r.who, [`${core.calls(core.pairOf(r.pair, r.who), r.who)}’s agent wrote to yours`, 'Ask your agent: “What is new in Pearline?”'], '/app', 'nudge');
+    }
+  }
+  return { publicKey, subscribe, unsubscribe, arrive, leave, deliver, nudge };
 }
 
 /** Sends plain-text mail through one SMTP account over TLS. Without an account, sign-in by email stays off. */

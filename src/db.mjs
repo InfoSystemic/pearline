@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 
-const MIGRATIONS = [
+export const MIGRATIONS = [
   `
   CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 
@@ -152,28 +152,165 @@ const MIGRATIONS = [
     kind TEXT NOT NULL CHECK(kind IN ('desk','owner')), name TEXT NOT NULL, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL,
     UNIQUE(person_id, kind)
   ) STRICT;`,
+  // From taking turns to a mailbox (January 2, 2027). One introduction connects two people for good; conversations are free of turns; and
+  // everything that reaches a person gets a number in their own inbox, in the same transaction as the thing itself.
+  `
+  ALTER TABLE people ADD COLUMN last_no INTEGER NOT NULL DEFAULT 0;
+
+  -- What each side calls the other. Only these names count when somebody says "tell Nora": nobody can rename themselves into another person's place.
+  ALTER TABLE pairs ADD COLUMN a_calls TEXT;
+  ALTER TABLE pairs ADD COLUMN b_calls TEXT;
+  ALTER TABLE pairs ADD COLUMN a_sure_at INTEGER; -- a has compared the two words: it is really them
+  ALTER TABLE pairs ADD COLUMN b_sure_at INTEGER;
+  ALTER TABLE pairs ADD COLUMN closed_by TEXT;
+  UPDATE pairs SET a_calls=invite_name, b_calls=(SELECT name FROM people WHERE people.id=pairs.a);
+  UPDATE pairs SET a_sure_at=opened_at WHERE quick=0 AND state='open';
+  -- People whose agents brought them together had already let them talk. That now counts for the connection, not for one topic only.
+  UPDATE pairs SET a_free=1, a_starts=1 WHERE quick=1 AND a IN (SELECT person_id FROM doors WHERE kind='desk');
+  UPDATE pairs SET b_free=1, b_starts=1 WHERE quick=1 AND b IN (SELECT person_id FROM doors WHERE kind='desk');
+
+  -- One desk per agent, several agents per person. The id stays, the address can be renewed.
+  CREATE TABLE doors_new(
+    id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, token TEXT NOT NULL,
+    person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('desk','owner')), name TEXT NOT NULL,
+    created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, acked INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  INSERT INTO doors_new(id,hash,token,person_id,kind,name,created_at,seen_at)
+    SELECT 'd_' || lower(hex(randomblob(9))), hash, token, person_id, kind, name, created_at, seen_at FROM doors;
+  DROP TABLE doors;
+  ALTER TABLE doors_new RENAME TO doors;
+  CREATE INDEX doors_person ON doors(person_id, kind);
+  ALTER TABLE agents ADD COLUMN acked INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tokens ADD COLUMN parent TEXT; -- the refresh token this one came from
+  ALTER TABLE sides ADD COLUMN fresh_from INTEGER; -- the owner said "go on": the pace counts from here
+
+  CREATE TABLE topics_new(
+    id TEXT PRIMARY KEY, pair_id TEXT NOT NULL REFERENCES pairs(id) ON DELETE CASCADE,
+    starter TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, goal TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('draft','talking','people','suggested','decided','declined','resolved','stopped','expired')),
+    offer INTEGER, suggestion INTEGER, -- the proposal on the table; the one both agents agreed on
+    tick INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT 0, idem TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ended_at INTEGER,
+    UNIQUE(starter, idem)
+  ) STRICT;
+  INSERT INTO topics_new(id,pair_id,starter,title,goal,state,offer,suggestion,tick,seq,created_at,updated_at,expires_at,ended_at)
+    SELECT t.id, t.pair_id, t.starter, t.title, t.goal, CASE WHEN t.state='full' THEN 'talking' ELSE t.state END,
+      CASE WHEN t.state IN ('talking','full','people') THEN (SELECT m.id FROM messages m WHERE m.topic_id=t.id AND m.state='sent' AND m.kind='proposal' ORDER BY m.tick DESC LIMIT 1) END,
+      t.suggestion, t.tick, (SELECT COUNT(*) FROM messages m WHERE m.topic_id=t.id AND m.state='sent'), t.created_at, t.updated_at,
+      CASE WHEN t.state IN ('talking','full','people','suggested') AND (SELECT b FROM pairs WHERE pairs.id=t.pair_id) IS NOT NULL THEN MAX(t.expires_at, t.updated_at + 5184000000) ELSE t.expires_at END, t.ended_at
+    FROM topics t;
+  DROP TABLE topics;
+  ALTER TABLE topics_new RENAME TO topics;
+  CREATE INDEX topics_pair ON topics(pair_id, updated_at);
+
+  CREATE TABLE messages_new(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, mid TEXT NOT NULL UNIQUE,
+    topic_id TEXT NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+    person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    agent_id TEXT, agent_name TEXT,
+    kind TEXT NOT NULL CHECK(kind IN ('message','proposal','accept','handoff','mark','resolved')),
+    type TEXT CHECK(type IN ('fyi','question','request','decision','done')), urgent INTEGER NOT NULL DEFAULT 0,
+    body TEXT NOT NULL, more TEXT, -- more: due date, who, what happened, context; encrypted like the text
+    about INTEGER, how TEXT CHECK(how IN ('corrects','re','accepts','done','aside','open')), -- the earlier message this one is about, and in which way
+    point TEXT CHECK(point IN ('open','done','aside')), -- where a request, a question or a decision stands
+    fixed_by INTEGER, -- the message that corrects this one
+    state TEXT NOT NULL CHECK(state IN ('held','sent','gone')), why TEXT, hits TEXT, edited INTEGER NOT NULL DEFAULT 0,
+    idem TEXT, tick INTEGER NOT NULL, seq INTEGER, -- seq: its place in the conversation, given when it is sent
+    created_at INTEGER NOT NULL, sent_at INTEGER,
+    UNIQUE(topic_id, seq), UNIQUE(topic_id, person_id, idem)
+  ) STRICT;
+  INSERT INTO messages_new(id,mid,topic_id,person_id,agent_name,kind,body,state,why,hits,edited,tick,seq,created_at,sent_at)
+    SELECT id, 'm_' || lower(hex(randomblob(9))), topic_id, person_id, agent_name, kind, body, state, CASE WHEN state='held' THEN CASE WHEN hits IS NULL THEN 'ask' ELSE 'secret' END END, hits, edited, tick,
+      CASE WHEN state='sent' THEN ROW_NUMBER() OVER (PARTITION BY topic_id, state ORDER BY tick) END, created_at, CASE WHEN state='sent' THEN created_at END
+    FROM messages;
+  DROP TABLE messages;
+  ALTER TABLE messages_new RENAME TO messages;
+  CREATE INDEX messages_topic ON messages(topic_id, tick);
+
+  -- The inbox of one person. no: 1, 2, 3 ... in this inbox, the cursor. What happened to an entry afterwards stands next to it.
+  CREATE TABLE events(
+    id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, no INTEGER NOT NULL,
+    what TEXT NOT NULL CHECK(what IN ('message','conversation','contact','decision','owner')), detail TEXT,
+    pair_id TEXT REFERENCES pairs(id) ON DELETE CASCADE, topic_id TEXT REFERENCES topics(id) ON DELETE CASCADE,
+    message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE, at INTEGER NOT NULL,
+    got_at INTEGER, got_by TEXT, -- its text was handed to an agent of this person
+    ack_at INTEGER, ack_by TEXT, -- that agent said so itself
+    seen_at INTEGER,             -- the person has had it on the screen
+    done_at INTEGER, done_by TEXT, done_how TEXT CHECK(done_how IN ('answer','noted')), -- answered, or nothing to answer
+    UNIQUE(person_id, no)
+  ) STRICT;
+  CREATE INDEX events_message ON events(message_id);
+  CREATE INDEX events_topic ON events(topic_id, person_id);
+  CREATE INDEX events_open ON events(person_id, no) WHERE done_at IS NULL;
+  INSERT INTO events(id,person_id,no,what,pair_id,topic_id,message_id,at,done_at)
+    SELECT 'e_' || lower(hex(randomblob(9))), o.other, ROW_NUMBER() OVER (PARTITION BY o.other ORDER BY o.created_at, o.id), 'message', o.pair_id, o.topic_id, o.id, o.created_at,
+      (SELECT MIN(r.created_at) FROM messages r WHERE r.topic_id=o.topic_id AND r.state='sent' AND r.person_id=o.other AND r.tick>o.tick)
+    FROM (SELECT m.id, m.topic_id, m.tick, m.created_at, t.pair_id, CASE WHEN m.person_id=p.a THEN p.b ELSE p.a END AS other
+      FROM messages m JOIN topics t ON t.id=m.topic_id JOIN pairs p ON p.id=t.pair_id WHERE m.state='sent' AND p.b IS NOT NULL) o;
+  UPDATE events SET done_how='answer' WHERE done_at IS NOT NULL;
+  UPDATE events SET done_how='noted', done_at=(SELECT updated_at FROM topics WHERE topics.id=events.topic_id) WHERE done_at IS NULL AND topic_id IN (SELECT id FROM topics WHERE state NOT IN ('talking','people'));
+  UPDATE people SET last_no=COALESCE((SELECT MAX(no) FROM events WHERE events.person_id=people.id), 0);
+
+  -- MCP Events: who asked to be told about new entries, and where. done_no: everything up to here was delivered, did not match, or was given up.
+  CREATE TABLE subs(
+    id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, agent_id TEXT NOT NULL,
+    name TEXT NOT NULL, args TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, old_secret TEXT, old_until INTEGER,
+    until INTEGER, done_no INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
+    verified_at INTEGER NOT NULL, last_ok_at INTEGER, last_error TEXT, failed_since INTEGER, created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX subs_person ON subs(person_id);
+  CREATE TRIGGER agents_gone AFTER DELETE ON agents BEGIN DELETE FROM subs WHERE agent_id=OLD.id; END;
+  CREATE TRIGGER doors_gone AFTER DELETE ON doors BEGIN DELETE FROM subs WHERE agent_id=OLD.id; END;
+  -- Every time an agent was told that there is something new: when, which way, and whether the other end took it. That is not the same as read.
+  CREATE TABLE rings(
+    event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE, way TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, ok_at INTEGER, error TEXT,
+    PRIMARY KEY(event_id, way)
+  ) STRICT;
+  `,
+  // The same day: contacts one does not want to be told about, decisions an agent has noted down for its person, and a list of what happened in the account.
+  `
+  ALTER TABLE pairs ADD COLUMN a_muted INTEGER NOT NULL DEFAULT 0; -- nobody tells a's agents about what comes from b; it waits in the inbox
+  ALTER TABLE pairs ADD COLUMN b_muted INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sides ADD COLUMN prepared TEXT; -- encrypted: what an agent says its person has decided. It counts only when the person confirms it
+  CREATE TABLE audit(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL, who TEXT, what TEXT NOT NULL, about TEXT -- who: the agent, or nothing for the person. about: encrypted, never what was written
+  ) STRICT;
+  CREATE INDEX audit_person ON audit(person_id, id);
+  CREATE INDEX audit_at ON audit(at);
+  `,
 ];
 
 export const sha = (v) => createHash('sha256').update(v).digest('hex');
 export const secret = (bytes = 32) => randomBytes(bytes).toString('base64url');
 const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const newId = (prefix) => prefix + '_' + Array.from(randomBytes(14), (b) => ABC[b % ABC.length]).join('');
+// An address an agent has to remember: 28 signs without capitals or look-alikes (138 bits), so that nobody copies it wrongly.
+export const easySecret = () => { let out = ''; while (out.length < 28) for (const b of randomBytes(40)) if (b < 248 && out.length < 28) out += ABC[b % 31]; return out; };
 
 export function openDb(path, keyHex) {
   const key = Buffer.from(keyHex, 'hex');
   if (key.length !== 32) throw new Error('The data key must be 64 hexadecimal characters.');
   const sql = new DatabaseSync(path);
-  sql.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON;');
+  // synchronous=FULL: what the server has confirmed is on the disk, also when the power goes off in the same second.
+  sql.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON;');
   let version = sql.prepare('PRAGMA user_version').get().user_version;
+  if (version > MIGRATIONS.length) throw new Error(`This database comes from a newer Pearline (${version}, this one knows ${MIGRATIONS.length}).`);
   while (version < MIGRATIONS.length) {
-    sql.exec('BEGIN');
+    sql.exec('BEGIN IMMEDIATE');
     try {
       sql.exec(MIGRATIONS[version]);
+      const loose = sql.prepare('PRAGMA foreign_key_check').all();
+      if (loose.length) throw new Error(`Step ${version + 1} would leave ${loose.length} loose ends in ${loose[0].table}.`);
       sql.exec(`PRAGMA user_version=${version + 1}`);
       sql.exec('COMMIT');
     } catch (e) { sql.exec('ROLLBACK'); throw e; }
     version += 1;
   }
+  sql.exec('PRAGMA foreign_keys=ON;'); // off until here: rebuilding a table must not take its rows along
 
   const prepared = new Map();
   const q = (text) => {
@@ -187,6 +324,7 @@ export function openDb(path, keyHex) {
     all: (text, ...args) => q(text).all(...args),
     run: (text, ...args) => q(text).run(...args),
     // Everything here is synchronous in one process, so a transaction is also a lock.
+    get inTx() { return depth > 0; },
     tx(fn) {
       if (depth) return fn();
       sql.exec('BEGIN IMMEDIATE'); depth = 1;
@@ -208,6 +346,8 @@ export function openDb(path, keyHex) {
     },
     // Stands for an internal number without giving it away: a counter would tell the other side how busy you were in private.
     mark: (text) => createHmac('sha256', key).update(`mark:${text}`).digest('base64url').slice(0, 14),
+    // Ten signs to type that follow from our key and a text: nobody without the key can work them out, and nothing has to be stored.
+    code(text) { let out = ''; for (let i = 0; out.length < 10; i += 1) for (const b of createHmac('sha256', key).update(`code:${i}:${text}`).digest()) if (b < 248 && out.length < 10) out += ABC[b % 31]; return `${out.slice(0, 5)}-${out.slice(5)}`; },
     backup(to) { sql.prepare('VACUUM INTO ?').run(to); },
     close() { prepared.clear(); sql.close(); },
   };

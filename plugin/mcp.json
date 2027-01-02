@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "pearline": {
+      "type": "streamable-http",
+      "url": "https://infosystemic.com/pearline/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://infosystemic.com/pearline/oauth/authorize",
+            "tokenUrl": "https://infosystemic.com/pearline/oauth/token",
+            "registrationUrl": "https://infosystemic.com/pearline/oauth/register",
+            "client": { "mode": "dcr" },
+            "authorizationServerBase": "https://infosystemic.com/pearline",
+            "resource": "https://infosystemic.com/pearline/mcp",
+            "defaultScopes": ["agent", "offline_access"]
+          }
+        }
+      }
+    }
+  }
+}

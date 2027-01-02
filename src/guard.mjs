@@ -13,6 +13,9 @@ const COMMON = new Set(('i a an the my our your his her their we you he she it t
   + 'tell ask say mention agent pearline english thanks thank hi hello dear').split(/\s+/));
 
 const squash = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+// Thai, Arabic, Hindi and other digits count like ours: ๘๐๐ is 800.
+const ZEROS = [0x660, 0x6f0, 0x966, 0x9e6, 0xe50, 0xed0, 0x1040, 0x17e0, 0xff10];
+const digits = (s) => s.replace(/[^\x00-\x7f]/gu, (c) => { const p = c.codePointAt(0), z = ZEROS.find((n) => p >= n && p < n + 10); return z === undefined ? c : String(p - z); });
 // Words in every alphabet. Scripts that write without spaces are read sign by sign.
 const words = (s) => squash(s).replace(/[’']/g, '').match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]|[\p{L}\p{N}]+/gu) || [];
 
@@ -76,9 +79,25 @@ function phrases(text, size = 4) {
   return out;
 }
 
+/** What has no place in a message to anybody, whoever writes it: addresses that open somebody's Pearline, keys, passwords, card and ID numbers. */
+export function keysIn(text) {
+  const out = [], t = digits(text);
+  if (/\/(?:[asok]|d)\/[A-Za-z0-9_-]{18,60}|\/l\/[a-z2-9]{5}-?[a-z2-9]{5}/i.test(t) || /\bpl[akr]_[A-Za-z0-9_-]{20,}/.test(t)) out.push('a private Pearline address');
+  if (/\b(?:sk|pk|rk)[-_](?:live|test|ant|proj)?[-_]?[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}|\bxox[abprs]-[\w-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bwhsec_[A-Za-z0-9+/=]{24,}/.test(t)) out.push('a key');
+  if (/\b(?:pass\s?word|pass\s?code|passphrase|kennwort|passwort|contraseña|mot de passe)\b[^\n]{0,12}?(?:\bis\b|[:=])\s*["'“]?[^\s"'”]{4,}/iu.test(t) || /รหัสผ่าน\s*(?:คือ|:|=)\s*\S{4,}/u.test(t)) out.push('a password');
+  for (const m of t.matchAll(/(?<![\d.,-])\d(?:[ -]?\d){12,18}(?![\d-])/g)) {
+    const d = m[0].replace(/\D/g, ''); let sum = 0;
+    for (let i = 0; i < d.length; i += 1) { let n = Number(d[d.length - 1 - i]); if (i % 2) { n *= 2; if (n > 9) n -= 9; } sum += n; }
+    if (sum % 10 === 0 && /^(?:4|5[1-5]|2[2-7]|3[47]|6)/.test(d) && !/^(\d)\1+$/.test(d)) { out.push('a card number'); break; }
+  }
+  if (/\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/.test(t)) out.push('a social security number');
+  return out;
+}
+
 /** Returns what an outgoing message repeats from private notes, leaving out what was already said in the open. */
 export function privateHits(message, privateTexts, openTexts) {
-  const secret = privateTexts.join('\n'), open = openTexts.join('\n');
+  const secret = digits(privateTexts.join('\n')), open = digits(openTexts.join('\n'));
+  message = digits(message);
   if (!secret.trim()) return [];
   const hits = [];
   const push = (s) => { if (s && !hits.some((h) => squash(h) === squash(s))) hits.push(s); };
