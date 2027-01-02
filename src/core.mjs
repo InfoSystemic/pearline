@@ -858,10 +858,11 @@ export function makeCore({ db, config, now = Date.now }) {
   // True when the agent has asked its owner something, or has written a draft, and the owner has not answered yet. It never stops anybody from writing.
   function waitsForOwner(t, me) {
     if (!['talking', 'draft', 'people'].includes(t.state)) return false;
-    const agentTick = Math.max(draftsOf(t, me).at(-1)?.tick ?? 0, db.get("SELECT MAX(tick) AS k FROM notes WHERE topic_id=? AND person_id=? AND kind='question'", t.id, me).k ?? 0);
-    const ownerTick = db.get("SELECT MAX(tick) AS k FROM notes WHERE topic_id=? AND person_id=? AND kind<>'question' AND agent_name IS NULL", t.id, me).k ?? 0;
-    const sentTick = db.get("SELECT MAX(tick) AS k FROM messages WHERE topic_id=? AND person_id=? AND state='sent'", t.id, me).k ?? 0;
-    return agentTick > Math.max(ownerTick, draftsOf(t, me).length ? 0 : sentTick);
+    const ownerTick = db.get("SELECT MAX(tick) AS k FROM notes WHERE topic_id=? AND person_id=? AND kind<>'question' AND agent_name IS NULL", t.id, me).k ?? 0, draft = draftsOf(t, me).at(-1);
+    if (draft) return draft.tick > ownerTick;
+    // An agent asks, and tells the other side right away that it is asking: the question is still open. What it writes later than that shows that it knows by now.
+    const q = db.get("SELECT tick, created_at FROM notes WHERE topic_id=? AND person_id=? AND kind='question' ORDER BY tick DESC LIMIT 1", t.id, me);
+    return !!q && q.tick > ownerTick && !db.get("SELECT 1 AS x FROM messages WHERE topic_id=? AND person_id=? AND state='sent' AND tick>? AND sent_at>?", t.id, me, q.tick, q.created_at + 10 * MIN);
   }
 
   const decisionIn = (t, me) => db.get("SELECT * FROM messages WHERE topic_id=? AND person_id<>? AND state='sent' AND type='decision' AND point='open' AND fixed_by IS NULL ORDER BY seq DESC LIMIT 1", t.id, me);

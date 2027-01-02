@@ -350,7 +350,7 @@ function questionCard(t) {
   const q = t.lane.findLast((n) => n.kind === 'question'), key = `note-${t.id}`;
   const answer = (secret) => tap(async () => { if (!val(key).trim()) { $(`[data-key="${key}"]`).focus(); return; } await api('note', { topic_id: t.id, text: val(key), secret, remember: $(`#keep-${t.id}`)?.checked === true }); forget(key); toast('Your agent has it.'); await render(); });
   return h('div.stack.private', null,
-    h('h3', null, `${q?.agent ?? 'Your agent'} asks you`), h('blockquote', null, q?.text), field(key, 'textarea', { maxlength: 1000, required: true, 'aria-label': 'Your answer', placeholder: `${t.with} does not see this box.` }), h('label.check', null, h('input', { type: 'checkbox', id: `keep-${t.id}` }), 'Remember this for every conversation'), h('div.row', null, h('button.main', { onclick: answer(false) }, 'Answer, it may mention this'), h('button', { onclick: answer(true) }, 'Answer as a secret')));
+    h('h3', null, `${q?.agent ?? 'Your agent'} asks you`), h('blockquote', null, q?.text), field(key, 'textarea', { maxlength: 1000, required: true, 'aria-label': 'Your answer', placeholder: `${t.with} does not see this box.` }), h('label.check', null, h('input', { type: 'checkbox', id: `keep-${t.id}` }), 'Remember this for every conversation'), h('div.row', null, h('button.main', { onclick: answer(false) }, 'Answer, it may mention this'), h('button', { onclick: answer(true) }, 'Answer as a secret'), h('button.quiet', { onclick: tap(async () => { await api('note', { topic_id: t.id, text: 'That is settled.' }); toast('Your agent knows.'); await render(); }) }, 'Already settled')));
 }
 // What the agent says its person has decided. Only this tap makes it count.
 function preparedCard(t) {
