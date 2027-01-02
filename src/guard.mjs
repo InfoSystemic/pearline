@@ -82,7 +82,7 @@ function phrases(text, size = 4) {
 /** What has no place in a message to anybody, whoever writes it: addresses that open somebody's Pearline, keys, passwords, card and ID numbers. */
 export function keysIn(text) {
   const out = [], t = digits(text);
-  if (/\/(?:[asok]|d)\/[A-Za-z0-9_-]{18,60}|\/l\/[a-z2-9]{5}-?[a-z2-9]{5}/i.test(t) || /\bpl[akr]_[A-Za-z0-9_-]{20,}/.test(t)) out.push('a private Pearline address');
+  if (/\/(?:[asokn]|d|cal)\/[A-Za-z0-9_-]{18,60}|\/l\/[a-z2-9]{5}-?[a-z2-9]{5}/i.test(t) || /\bpl[akr]_[A-Za-z0-9_-]{20,}/.test(t)) out.push('a private Pearline address');
   if (/\b(?:sk|pk|rk)[-_](?:live|test|ant|proj)?[-_]?[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}|\bxox[abprs]-[\w-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bwhsec_[A-Za-z0-9+/=]{24,}/.test(t)) out.push('a key');
   if (/\b(?:pass\s?word|pass\s?code|passphrase|kennwort|passwort|contraseña|mot de passe)\b[^\n]{0,12}?(?:\bis\b|[:=])\s*["'“]?[^\s"'”]{4,}/iu.test(t) || /รหัสผ่าน\s*(?:คือ|:|=)\s*\S{4,}/u.test(t)) out.push('a password');
   for (const m of t.matchAll(/(?<![\d.,-])\d(?:[ -]?\d){12,18}(?![\d-])/g)) {
@@ -96,10 +96,19 @@ export function keysIn(text) {
 
 // How many words of weight two texts have in common, by their beginnings: "hotels" and "hotel" count as one. It only finds candidates; whether two texts
 // contradict each other is for whoever reads them.
-const heavy = (s) => new Set(words(digits(s)).filter((w) => !COMMON.has(w) && (w.length > 3 || /[^\x00-\x7f]/.test(w))).map((w) => w.slice(0, 5)));
+const heavy = (s) => new Set(words(digits(s)).filter((w) => !COMMON.has(w) && (w.length > 3 || /[^\x00-\x7f]/.test(w))).map((w) => (w.length > 4 ? w.replace(/s$/, '') : w).slice(0, 5))); // “wants” and “want” are one word, too
 // Does a plain message want something? Then it is better sent as a request or a question: that stands on the sheet at once, and does not wait until somebody has sorted it.
 const ASKS = /[?？]|(?<!\p{L})(?:please|could (?:you|he|she|they)|can (?:you|he|she|they)|would (?:you|he|she|they|like)|needs? to|has to|have to|must|don[’']?t forget|remember to|make sure|let (?:me|us|her|him|them) know|deadline|bitte|könntest|kannst|muss|por favor|puedes|podrías|s[’']il (?:te|vous) pla[iî]t|tolong|mohon|harap)(?!\p{L})|กรุณา|ช่วย|ขอให้|ต้อง|อย่าลืม|ได้ไหม|หน่อย|ไหม/iu;
 export const asksFor = (text) => ASKS.test(String(text ?? '').slice(0, 4000));
+// “I am asking Nora and will let you know.” It is true, and it is no news: the other side sees anyway that it was received and is still open. Every sentence has to be of
+// this kind; with anything else in it the message counts as one.
+const OWN = /\bI(?:’|'| a)m (?:still |now )?(?:asking|checking|waiting|on it)\b|\bI have (?:just |now |already )?(?:asked|put|passed|got|received|the|your|this|that)\b|\bI (?:’|'| wi)?ll (?:ask|check|find out|let you|pass|get back|come back|tell you|be in touch)\b|\bI(?:’|'| wi)ll (?:ask|check|find out|let you|pass|get back|come back|tell you|be in touch)\b/i;
+const YET = /\b(?:not|no|n[’']t|nothing|haven[’']t|don[’']t)\b[^.!]{0,80}\b(?:yet|so far|decided|know|heard)\b|\blet you know\b|\bas soon as\b|\bdoes not know\b|\bstill waiting for\b/i, WAITING_WORDS = /^(?:thanks?|thank you|got it|noted|understood|hello|hi|ok(?:ay)?)\b[^.!?]{0,60}$/i;
+export function isHolding(text) { const t = String(text ?? '').trim(); if (!t || t.length > 400 || /[?？]/.test(t)) return false; const s = t.split(/(?<=[.!;])\s+/).filter(Boolean); return s.some((x) => OWN.test(x) || /\blet you know\b/i.test(x)) && s.some((x) => YET.test(x)) && s.every((x) => OWN.test(x) || YET.test(x) || WAITING_WORDS.test(x.replace(/[.!;]+$/, ''))); }
+// A text that ends with a question mark is a question, unless it asks somebody to do something (“Could Ben bring the ladder?”): that only the one who wrote it can tell.
+const ENDS = /[?？]["”'’)\]]*\s*$|(?:ไหม|มั้ย|หรือเปล่า|หรือยัง)(?:คะ|ครับ|ค่ะ)?\s*$/u, DOES = /(?<!\p{L})(?:please|could|can|would|will|kindly|bitte|könnte\w*|kann\w*|würde\w*|podrías?|puedes?|tolong|mohon)(?!\p{L})|กรุณา|ช่วย|ขอให้/iu;
+const ASKS_ONLY = /\bwould(?: \p{L}+)? like to know\b|\bwould \p{L}+ (?:like|prefer|mind|suit|fit|work|be (?:ok|okay|fine|all right))\b|\b(?:would|will|can) (?:that|this|it|which|what)\b/giu; // wants to hear something, not to have something done
+export const isQuestion = (text) => { const t = String(text), asks = t.split(/(?<=[.!?？])\s+/).filter((x) => /[?？]["”'’)\]]*$/.test(x)); return (asks.length > 0 || ENDS.test(t)) && !(asks.length ? asks.join(' ') : t).replace(ASKS_ONLY, ' ').match(DOES); }; // also if a sentence follows
 // Words that hurt when they arrive, however true the feeling behind them is. An agent is asked once whether it means them as they stand: “Nora hates mushrooms” is
 // fine. It finds words, not tone; finding a kinder way is the agent's work.
 const HEAT = [
@@ -119,7 +128,18 @@ const CORE = new Set('thanks thank got noted received understood ok okay okey al
 const NODS = /ขอบคุณ(?:มาก)?|รับทราบ(?:แล้ว)?|ได้รับ(?:ข้อความ)?แล้ว|โอเค|เข้าใจแล้ว|ยินดี|ค่ะ|ครับ|คะ|นะ|谢谢|好的|收到|明白|ありがとう(?:ございます)?|了解(?:しました|です)?|감사합니다|네|알겠습니다/gu;
 export function isNod(text, names = []) { const t = squash(String(text)).replace(NODS, ' ').replace(/[’']/g, ''), own = new Set(names.flatMap((n) => squash(n).split(/\s+/))), w = t.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []; return text.length <= 200 && (w.some((x) => CORE.has(x)) || squash(String(text)) !== t) && w.length <= 25 && w.every((x) => NOD.has(x) || own.has(x)); }
 export const same = (a, b) => { const f = (s) => squash(digits(s)).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim(); return f(a) === f(b); }; // the same words, whatever the punctuation
+// Words that carry only the asking. Names, days and numbers are not among them.
+const ASKING = new Set('a an the i we you he she it they me us my our your his her their its if so and or please kindly could can would will should must like to for of in on at by with also just do does did is are be have has need needs there this that'.split(' '));
+/** Is everything that was asked for in what is to be done now, with every name, day and number? Only then are the two one thing, whoever does it. */
+export function within(asked, todo, doer = '') {
+  if (/[^\x00-\x7f\u00c0-\u024f\s\p{P}\p{S}]/u.test(asked)) return same(asked, todo); // written without spaces, or in letters that are read sign by sign
+  const own = words(digits(doer)), f = (s) => words(digits(s)).filter((w, i) => !ASKING.has(w) && !(i < 3 && own.includes(w))), a = new Set(f(asked)), b = new Set(f(todo)); return a.size >= 2 && [...a].every((w) => b.has(w));
+}
 export function shared(a, b) { const x = heavy(a); let n = 0; for (const w of heavy(b)) if (x.has(w)) n += 1; return n; }
+
+/** How much of an older text comes back in a new one: words of weight, and numbers, dates and times. “Monday 11 January, 8:00 to 10:00” says more than any word. */
+export function overlap(text, older) { const all = (s) => new Set([...heavy(s), ...numbers(digits(s)).keys()]), x = all(text), y = all(older); let n = 0; for (const w of y) if (x.has(w)) n += 1; const other = (f) => { const p = f(text), q = f(older); return p.size && q.size && ![...p].some((v) => q.has(v)); }; return { n: other(weekdays) || other((s) => new Set(numbers(digits(s)).keys())) ? 0 : n, all: y.size }; } // another day or another number is another thing
+const weekdays = (s) => new Set((squash(String(s)).match(/\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/g) ?? []));
 
 /** Returns what an outgoing message repeats from private notes, leaving out what was already said in the open. */
 export function privateHits(message, privateTexts, openTexts) {

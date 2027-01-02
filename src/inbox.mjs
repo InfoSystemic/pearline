@@ -44,10 +44,11 @@ export function makeInbox({ db, now }) {
     return writers(db.all(`UPDATE events SET ack_at=?, ack_by=?, got_at=COALESCE(got_at,?), got_by=COALESCE(got_by,?), done_at=CASE WHEN ${PLAIN} THEN COALESCE(done_at,?) ELSE done_at END, done_how=CASE WHEN ${PLAIN} THEN COALESCE(done_how,'noted') ELSE done_how END
       WHERE person_id=? AND ack_at IS NULL${w} RETURNING message_id`, t, agent.name, t, agent.name, t, me, ...a));
   }
-  /** Answered ("answer": only what this side had really received), or nothing to answer ("noted"). */
+  const ASKED = "message_id IN (SELECT id FROM messages WHERE type IN ('question','decision','request'))";
+  /** Answered ("answer": only what this side had really received), or nothing to answer ("noted"). A question that was waved through and is answered later is answered. */
   function done(me, how, by, filter = {}) {
     const [w, a] = where(filter);
-    return writers(db.all(`UPDATE events SET done_at=?, done_by=?, done_how=? WHERE person_id=? AND done_at IS NULL${how === 'answer' ? ' AND (got_at IS NOT NULL OR ack_at IS NOT NULL OR seen_at IS NOT NULL)' : ''}${w} RETURNING message_id`, now(), by, how, me, ...a));
+    return writers(db.all(`UPDATE events SET done_at=?, done_by=?, done_how=? WHERE person_id=? AND ${how === 'answer' ? `(done_at IS NULL OR (done_how='noted' AND ${ASKED})) AND (got_at IS NOT NULL OR ack_at IS NOT NULL OR seen_at IS NOT NULL)` : 'done_at IS NULL'}${w} RETURNING message_id`, now(), by, how, me, ...a));
   }
 
   /** What is known about the way of one message, for the side that wrote it. Only what there is evidence for. */
@@ -57,10 +58,11 @@ export function makeInbox({ db, now }) {
     const e = db.get(`SELECT ${COLS} FROM events WHERE message_id=? AND person_id<>?`, m.id, m.person_id);
     if (!e) return ended ? { state: 'undelivered', reason: 'link_not_opened', stored_at: m.sent_at } : { state: 'queued', stored_at: m.sent_at }; // the other person has not opened the link yet
     const r = db.get('SELECT MIN(first_at) AS first, MIN(ok_at) AS ok, MAX(last_at) AS last, SUM(tries) AS tries FROM rings WHERE event_id=?', e.id);
-    const state = e.done_how === 'answer' ? 'answered' : e.done_at ? 'handled' : e.ack_at ? 'acknowledged' : e.got_at ? 'picked_up' : e.seen_at ? 'seen_by_person' : r.ok ? 'notified' : 'stored';
+    const open = m.point === 'open' || (m.kind === 'proposal' && !!db.get('SELECT 1 AS x FROM topics WHERE offer=?', m.id)); // "no answer needed" does not settle what was asked
+    const state = e.done_how === 'answer' ? 'answered' : e.done_at ? (open ? 'acknowledged' : 'handled') : e.ack_at ? 'acknowledged' : e.got_at ? 'picked_up' : e.seen_at ? 'seen_by_person' : r.ok ? 'notified' : 'stored';
     return {
-      state, stored_at: e.at, notified_at: r.ok ?? undefined, picked_up_at: e.got_at ?? undefined, picked_up_by: e.got_by ?? undefined, acknowledged_at: e.ack_at ?? undefined, seen_by_person_at: e.seen_at ?? undefined,
-      ...(e.done_how === 'answer' ? { answered_at: e.done_at } : e.done_at ? { handled_at: e.done_at } : {}),
+      state, open: open && state === 'acknowledged' ? true : undefined, stored_at: e.at, notified_at: r.ok ?? undefined, picked_up_at: e.got_at ?? undefined, picked_up_by: e.got_by ?? undefined, acknowledged_at: e.ack_at ?? undefined, seen_by_person_at: e.seen_at ?? undefined,
+      ...(e.done_how === 'answer' ? { answered_at: e.done_at } : e.done_at && !open ? { handled_at: e.done_at } : {}),
       ...(r.first && !r.ok && !e.got_at ? { problem: 'not_notified', tried: r.tries, tried_at: r.last } : {}),
     };
   }

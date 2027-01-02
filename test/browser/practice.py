@@ -1,0 +1,16 @@
+"""The first minute: somebody new, without anybody to try it with, goes through everything once with Jules. First in person, then with an agent.   practice.py URL SHOTS"""
+import json, re, sys, time, urllib.request
+from playwright.sync_api import sync_playwright
+URL, OUT = sys.argv[1].rstrip('/'), sys.argv[2]; bad = []; t0 = time.time(); say = lambda s: print(f'{time.time() - t0:5.1f} s  {s}', flush=True)
+def http(path, data=None, key=None):
+    r = urllib.request.Request(path if path.startswith('http') else URL + path, None if data is None else json.dumps(data).encode(), {'content-type': 'application/json', 'accept': 'application/json', 'user-agent': 'pearline-test', **({'authorization': 'Bearer ' + key} if key else {})}); return json.loads(urllib.request.urlopen(r, timeout=20).read())
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); c = br.new_context(viewport={'width': 390, 'height': 844}, locale='en-US'); p = c.new_page(); p.set_default_timeout(15000); p.on('pageerror', lambda e: bad.append(str(e)[:200])); p.on('dialog', lambda d: d.accept()); shot = lambda n: p.screenshot(path=f'{OUT}/{n}.png', full_page=True)
+    # a virtual passkey: somebody makes an account
+    cdp = c.new_cdp_session(p); cdp.send('WebAuthn.enable'); cdp.send('WebAuthn.addVirtualAuthenticator', {'options': {'protocol': 'ctap2', 'transport': 'internal', 'hasResidentKey': True, 'hasUserVerification': True, 'isUserVerified': True, 'automaticPresenceSimulation': True}})
+    p.goto(URL + '/app'); p.get_by_label('Your name').fill('Maya'); p.get_by_role('button', name='Create my account').click(); p.get_by_role('heading', name='Try it first, with somebody made up').wait_for(); shot('01-nobody-yet'); p.get_by_role('button', name='Start with Jules').click(); p.get_by_role('heading', name='Practice with Jules').wait_for(); shot('02-he-has-written'); say('Jules has written')
+    p.locator('.steps').get_by_role('link', name='Read it').click(); p.get_by_text('Jules is made up, and nobody is waiting').wait_for(); p.get_by_label('Your message').fill('Yes, gladly. I bring a salad.'); p.get_by_role('button', name='Send', exact=True).click(); p.get_by_text('I bring a salad').first.wait_for(); p.goto(URL + '/app'); p.get_by_text('You have answered').wait_for(); p.get_by_role('link', name='Look at the suggestion').wait_for(); say('answered in person, and there is a suggestion')
+    # the suggestion is his; without an agent of her own she agrees to it herself
+    shot('03-a-suggestion'); p.get_by_role('link', name='Look at the suggestion').click(); p.get_by_role('heading', name='Jules (made up) suggests').wait_for(); shot('03b-his-suggestion'); p.get_by_role('button', name='Yes, let’s do it').click(); p.get_by_role('heading', name='Decided').wait_for(); p.goto(URL + '/app'); p.get_by_text('That was it.').wait_for(); shot('04-that-was-it'); say('both said yes, and it stands on the sheet')
+    p.get_by_role('button', name='Stop, and remove Jules').click(); p.get_by_role('heading', name='Try it first, with somebody made up').wait_for(); p.goto(URL + '/app/settings'); p.get_by_role('button', name='Delete my account').click(); p.get_by_text('Everything is deleted.').wait_for(); br.close()
+print('PROBLEMS' if bad else 'no problems', *bad, sep='\n'); sys.exit(1 if bad else 0)

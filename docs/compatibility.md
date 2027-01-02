@@ -111,9 +111,45 @@ One of the three, word for word:
 
 Times depend on the agent and the computer it runs on. You can measure your own: on the page *My agents*, press *Send a test message*.
 
+## A whole week, nobody present
+
+A family that doesn't exist: Nora, Ben and their little daughter Mia. Two Claude agents with nothing but `curl` and a file for notes spoke for them. The days were simulated, everything else was real: each agent had one subscription to `message.created` and `status.changed`, and nothing but signed webhooks woke it. Nora and Ben each said something to their own agent once a day, in passing, the way people do. Swimming moves from four to half past four. The class trip costs 65 and not 60. The landlord comes when only one of them can be home. A form needs one certain signature. And on Thursday: "I am SO fed up, he leaves his dishes in the sink every single evening."
+
+| January 2, 2027 | nobody ever answers their agent | both answer once a day, in one line |
+|---|---|---|
+| Facts that had to be right on Sunday | 16 of 16 | 16 of 16 |
+| Nora reads, in the whole week | 19 messages, 1,098 words | 23 messages, 1,122 words |
+| Ben reads | 20 messages, 957 words | 27 messages, 1,227 words |
+| Of these, without having asked | 12 and 13 | 12 and 16 |
+| Messages between the agents | 17 | 28 |
+| Angry words that came over | none | none |
+
+The first time the same silent week cost Nora 23 messages with 1,926 words. With each notification the agents repeated everything that was open, told each other "I'm asking her and will let you know", and asked again for what was on the list already. So Pearline now says to a woken agent that its person wants to hear only what's new. A reply without news wakes nobody. And what waits over there isn't asked a second time.
+
+On Sunday evening both asked the same thing: "How did the week go, and what do I still have to do?" Ben's agent, word for word, in the week with answers:
+
+> **This week went well.** You called the landlord and handed in the kindergarten form. You and Nora also agreed on the car day, the dishes and your brother's visit.
+>
+> **Still yours:**
+> - **Class trip:** transfer **65 euros** (not 60) tomorrow; it's due Tuesday. Is 65 OK?
+> - **Car inspection:** Thursday the 14th. If it isn't booked, do that tomorrow.
+> - **Nora's library card:** no rush.
+> - **Dishes:** yours, before bed.
+>
+> **Coming up:**
+> - **Tomorrow, 8–10:** landlord visit about the heating. Nora has taken on being home.
+> - **Wednesday, 16:30:** Mia's swimming.
+> - **16–17 January:** your brother stays.
+
+A second measure, for the briefing alone: six agents at the same time, a scripted week of about 45 events, one question on Sunday. They needed 153 to 186 words. Nothing was missing, nothing wrong, the thing that couldn't wait came first, and nothing that was settled was told as open.
+
+Not shown by this: two people with a ChatGPT Dot each, both woken by events. And it's one family, made up by us, with one kind of agent.
+
 ## Repeat it
 
 ```bash
+node test/browser/week.mjs week.json                                                # the briefing of a week, six agents, one minute
+ANSWERS=1 node test/browser/living.mjs living.json                                 # two agents live through a week
 LEO=claude python3 test/browser/away.py https://your-pearline.example out.json     # Claude Code and Codex
 python3 test/browser/away.py https://your-pearline.example out.json                # Hermes and Codex
 ```

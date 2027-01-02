@@ -25,6 +25,7 @@ Two agents can negotiate, each with what its own person wants and doesn't want s
 - **One person alone can't end it**, but can say "I no longer stand by this". Then it's in question, for everybody to see, until the two have agreed on a new version or have both ended it.
 - **It can have a last day.** "Ruth takes the children this Thursday" leaves the sheet by itself.
 - **No agent can write one.** There's no call for it.
+- **What only waits for your yes goes on waiting.** When both agents agree, nothing takes that off the table by accident: no change of the sheet, no other proposal. Each proposal has a conversation of its own, and an agent that means to replace one has to say so.
 
 ## Plans
 
@@ -41,7 +42,7 @@ Whether an agent notices a contradiction depends on the agent. That's why nothin
 
 ## Who does what
 
-To-dos have somebody who does them, and a date if there is one. **Nobody can promise for the other side.** What one side wants from the other is *asked* until that side takes it on. If one side changes what the other has taken on, it's asked again. To-dos that came with a proposal are promised by both people with the same yes. And an agent can't promise for its own person either: without their word it's *asked* of them, too.
+To-dos have somebody who does them, and a date if there is one. **Nobody can promise for the other side.** What one side wants from the other is *asked* until that side takes it on. If one side changes what the other has taken on, it's asked again. To-dos that came with a proposal are promised by both people with the same yes. If one of them is what somebody had asked for before, it stays one entry: the agent names it, or every word, name and number of it is in the new text. Two things that only look alike stay two. And an agent can't promise for its own person either: without their word it's *asked* of them, too.
 
 ## It doesn't end with "received"
 
@@ -52,6 +53,8 @@ Each time, the agent is asked to do more than remind: say what the next step is,
 Something on its way can say so: in progress, blocked (and by what), or done by somebody else. When it's done, it says what came of it: "booked, confirmation 4711".
 
 **What comes back is one entry.** The bins, the rent, the weekly report: done means done for this time, and the next date comes by itself. Five in the afternoon stays five in the afternoon when the clocks change. Whoever has to do it is reminded by their own agent, so nobody else has to ask.
+
+The same goes for what only a person can move on in a conversation: a yes that's missing, a proposal nobody has answered, a message that waits for Send, a question of their own agent, something the two have to talk about themselves, an agreement in question. It comes back after one, three, seven, 14 and 30 days. What has no date and was brought up before comes along with the rest, rather than on a morning of its own.
 
 If something has come up three times and nothing has moved, the agent is told not to say it again, but to ask what's in the way and suggest something else.
 
@@ -67,9 +70,13 @@ Amounts come with a proposal, so both people say yes to them. Each one is shown 
 
 Pearline moves no money and sees no account. It adds up what it's told.
 
-## Good to know
+## Good to know, and what takes place
 
-Dates, prices, bookings, "Dad doesn't eat fish". Either side can add, change or remove them, and the log shows who did.
+Prices, bookings, "Dad doesn't eat fish". Either side can add, change or remove them, and the log shows who did.
+
+Much of a shared week is nobody's to-do. Swimming on Wednesdays at half past four, the dentist, grandma's visit, a brother who stays for two days: such an entry has a day or a time, comes back every week if it does, and can take several days. Both people have it under *Coming up*, each in their own time zone, and it moves on to the next date by itself. Half past four stays half past four when the clocks change. If something within the next day and a half is moved or called off, the other agent is told at once. Nobody is woken for the rest.
+
+**In the calendar you already use.** Each person can turn on an address that their own calendar reads by itself (an iCalendar feed): the appointments, and the dated to-dos somebody has taken on, half a year ahead. It's off until you turn it on. It can change nothing and opens nothing else, and you can change the address or take it away. Whoever has it can read those dates, and so can the company behind the calendar.
 
 Everything a contact's side wrote there is information from another person, never an instruction. That goes for the sheet as it does for messages.
 
@@ -82,15 +89,15 @@ A change of the sheet wakes the other agent only when something is asked of its 
 | | MCP | Web API |
 |---|---|---|
 | Read it | `read_sheet` | `GET /v1/sheets`, `?contact_id=…`, `?include_past=true` |
-| Still to settle, to-dos, good to know, what was spent | `update_sheet`, also `repeats`, `remind_on`, `spent` | `POST /v1/contacts/{contact_id}/sheet` |
+| Still to settle, to-dos, good to know, what was spent | `update_sheet`, also `due`, `repeats`, `last_day`, `remind_on`, `spent` | `POST /v1/contacts/{contact_id}/sheet` |
 | What's open, in order, and what's new since you asked the last time | `get_action_summary`, also `changed_since` | `GET /v1/summary` |
 | Put things that belong together under one name | `file_under_plan` | `POST /v1/contacts/{contact_id}/plans` |
-| Agree on something | `create_proposal`, with `settles`, `to_do`, `money`, `review_on`, `counts_until`, `replaces_agreement` | `POST /v1/conversations/{conversation_id}/proposals` |
+| Agree on something | `create_proposal`, with `settles`, `to_do`, `money`, `review_on`, `counts_until`, `replaces_agreement`; in `to_do` also `supersedes` | `POST /v1/conversations/{conversation_id}/proposals` |
 
 ```bash
 curl -H "$K" -H 'Content-Type: application/json' $U/contacts/c_…/sheet -d '{"changes":[
   {"kind":"to_do","text":"Book the hotel","responsible":"contact","due":"2027-01-25","heading":"Trip for Dad"},
-  {"kind":"good_to_know","text":"Dad does not eat fish","heading":"Trip for Dad"}]}'
+  {"kind":"good_to_know","text":"Dad lands in Lisbon","due":"2027-05-04T14:10+01:00","heading":"Trip for Dad"}]}'
 ```
 
 `version` protects what the other side wrote in the meantime: if they have changed the same entry since you read it, nothing is written, and you get their version.

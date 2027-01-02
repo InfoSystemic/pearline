@@ -30,7 +30,7 @@ export function makeApp({ db, config, now, caller }) {
   const mail = makeMail(config);
   const auth = makeAuth({ db, core, config, mail });
   const agents = makeAgents({ db, core, auth, config });
-  const tools = makeTools({ core, db, config }), events = makeEvents({ db, core, config, caller }), mcp = makeMcp({ tools, events });
+  const tools = makeTools({ core, db, config }), events = makeEvents({ db, core, config, caller }), mcp = makeMcp({ core, tools, events });
   const push = makePush({ db, core, config }), demo = makeDemo({ db, core, tools, config });
   const PATH = config.path, mark = config.secure ? (PATH ? '__Secure-' : '__Host-') : '', cookieName = `${mark}pearline`;
   const csp = PATH ? CSP.replace("script-src 'self'", `script-src ${config.base}/assets/`).replace("worker-src 'self'", `worker-src ${config.base}/sw.js`) : CSP;
@@ -181,6 +181,7 @@ export function makeApp({ db, config, now, caller }) {
     search: (c, b) => { const found = core.search(c.me, b.words); return { topics: core.topics(c.me).filter((t) => found.has(t.id)).map((t) => ({ ...t, found: found.get(t.id) })) }; },
     shared: (c, b) => core.shared(c.me, b.connection_id),
     sheet: (c, b) => ({ ...core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true), waiting: core.waiting(b.connection_id, c.me), plans: core.plans(core.pairOf(b.connection_id, c.me), c.me), let_out: core.letOuts(c.me, b.connection_id), talks: Object.fromEntries(core.talks(core.pairOf(b.connection_id, c.me), c.me)) }),
+    calendar: (c) => core.calendar(c.me), 'calendar-on': (c) => core.calendarOn(c.actor), 'calendar-off': (c) => core.calendarOff(c.actor), look: (c) => core.look(c.me), 'look-renew': (c) => { core.trace(c.me, null, 'look_renewed'); return core.look(c.me, true); },
     plans: (c) => ({ with: core.pairs(c.me).filter((p) => p.state === 'open').map((p) => ({ id: p.id, name: core.calls(p, c.me), plans: core.plans(p, c.me), agreements: core.sheet.inForce(p, c.me) })) }), file: (c, b) => core.file(c.actor, { connection_id: b.connection_id, plan: b.plan, topics: b.topics, entries: b.entries }),
     'let-out': (c, b) => ({ let_out: core.letOut(c.actor, b) }), 'take-back': (c, b) => ({ let_out: core.takeBack(c.actor, b.id) }),
     today: (c) => ({ ...core.actions(c.me), coming: core.changes(c.me, core.now()).coming }), changes: (c, b) => core.changes(c.me, Math.max(Number(b.since) || 0, core.now() - 90 * 86_400_000), b.connection_id ?? null),
@@ -195,6 +196,7 @@ export function makeApp({ db, config, now, caller }) {
     remind: (c, b) => { core.remind.switch(c.me, b.on === true); return { on: core.remind.on(c.me) }; },
     availability: (c, b) => { const v = core.remind.availability(c.me, b); if (Object.keys(b).length) core.trace(c.me, null, 'availability', { rest: !!v.resting_until, quiet: v.quiet_from ? `${v.quiet_from} to ${v.quiet_to}` : undefined }); return v; },
     history: (c) => ({ entries: core.history(c.me) }),
+    'try-start': (c) => demo.practice(c.actor), 'try-state': (c) => demo.practiceState(c.me), 'try-end': (c) => demo.practiceEnd(c.me),
     'test-start': (c) => demo.test(c.actor),
     'test-state': (c) => demo.testState(c.me),
     stop: (c, b) => core.stop(c.actor, b),
@@ -339,7 +341,8 @@ export function makeApp({ db, config, now, caller }) {
       res.writeHead(r.status, { ...baseHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, no-transform', 'content-security-policy': csp, 'x-robots-tag': 'noindex', 'content-length': b.length });
       return res.end(req.method === 'HEAD' ? undefined : b);
     }
-    const door = /^\/(talk)$|^\/([ailo])\/([A-Za-z0-9_-]{10,60})(?:\/([tc]_[a-z0-9]{6,40}))?(?:\/(wait|do))?$/.exec(path);
+    const cal = /^\/cal\/([A-Za-z0-9_-]{10,60})\.ics$/.exec(path); if (cal) { need(get, 'A calendar can only be read.', 405, 'method'); const b = Buffer.from(core.calendarOf(cal[1])); res.writeHead(200, { ...baseHeaders, 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'content-length': b.length }); return res.end(req.method === 'HEAD' ? undefined : b); }
+    const door = /^\/(talk)$|^\/([ailon])\/([A-Za-z0-9_-]{10,60})(?:\/([tc]_[a-z0-9]{6,40}))?(?:\/(wait|do))?$/.exec(path);
     if (door && (get || req.method === 'POST') && (door[2] === 'a' || (!door[4] && !door[5]))) {
       const site = req.headers['sec-fetch-site'], from = req.headers.origin, gone = new AbortController();
       res.on('close', () => gone.abort());
@@ -348,7 +351,7 @@ export function makeApp({ db, config, now, caller }) {
       if (r) {
         const cookies = [...(r.agent !== undefined && !r.json ? [setAgent(String(r.agent).split('/').pop())] : []), ...(r.session ? [setCookie(auth.openSession(r.session, deviceName(req)))] : [])]; if (r.session) core.trace(r.session, null, 'signed_in', { how: r.how ?? 'own page', device: deviceName(req) });
         const head = { ...baseHeaders, 'referrer-policy': 'strict-origin', 'cache-control': 'no-store, no-transform', 'x-robots-tag': 'noindex', ...(cookies.length ? { 'set-cookie': cookies } : {}) }; // strict-origin: the address of a private page never travels along, and our own forms still say where they come from
-        if (r.json) return sendJson(res, r.status, r.json, head);
+        if (r.json) return sendJson(res, r.status, r.json, head); if (r.text !== undefined) { const b = Buffer.from(r.text); res.writeHead(r.status, { ...head, 'content-type': 'text/plain; charset=utf-8', 'content-length': b.length }); return res.end(req.method === 'HEAD' ? undefined : b); }
         if (r.go) { res.writeHead(r.status, { ...head, location: r.go }); return res.end(); }
         const b = Buffer.from(r.html); res.writeHead(r.status, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp, 'content-length': b.length }); return res.end(req.method === 'HEAD' ? undefined : b);
       }

@@ -1,5 +1,6 @@
 // Two things that need somebody on the other side who is not a real person.
 //   the test    Pearline itself writes one message to somebody, so that they can see whether their agent wakes up, without needing anybody else
+//   the practice  Jules, who is made up and says so: one request, one question, one suggestion, one agreement, for somebody who has nobody to try it with yet
 //   the stage   the account for those who check Pearline before a directory lists it: made-up people with made-up messages, who answer by themselves
 // Made-up people have no key, no address and no passkey. Nobody can sign in as one of them, and nobody can find or invite them.
 import { DAY, HOUR, MIN, need } from './core.mjs';
@@ -29,8 +30,42 @@ export function makeDemo({ db, core, tools, config }) {
     return { running: true, topic_id: m.topic_id, told_by: core.wokenBy(me, pair), ...s, acknowledged_by: e?.ack_by ?? undefined, until: m.created_at + HOUR };
   }
 
+  // ---- Somebody to practice with ---------------------------------------------------------------------------------
+  // Jules cooks on Saturday and would like company. His agent writes, answers and suggests; he says yes; after a day he is gone. His name says that he is made up, for
+  // the person and for their agent.
+  const JULES = 'Jules (made up)', julesOf = (me) => db.get('SELECT * FROM people WHERE email=?', `try:${me}`), pupil = (who) => db.get("SELECT substr(email,5) AS me FROM people WHERE id=? AND email LIKE 'try:%'", who)?.me ?? null;
+  /** Six in the evening on the next Saturday that is at least two days away, where this person lives. */
+  function saturday(me) { const day = core.remind.dayOf(me, now()), w = new Date(day).getUTCDay(), in1 = ((6 - w + 7) % 7) + (((6 - w + 7) % 7) < 2 ? 7 : 0); return new Date(Date.parse(day) + in1 * DAY).toISOString().slice(0, 10); }
+  function practice(actor) {
+    need(!actor.agent, 'Your person starts this on their own page.', 403, 'owner_only');
+    return act((tell) => {
+      const me = actor.me; core.limit(`try:${me}`, 6, DAY, 'That is enough practice for today.'); db.run('DELETE FROM people WHERE email=?', `try:${me}`);
+      const it = madeUp(JULES, `try:${me}`), pair = connect(it, me), name = core.nameOf(me), day = saturday(me); core.start({ me: it, agent: { id: null, name: 'Jules’s agent' } }, { connection_id: pair, goal: 'Cooking together on Saturday', first_message: `FYI: This is for practice. Jules is made up, and nobody is waiting for ${name}.\n\nQUESTION: Jules would like to cook with ${name} on Saturday at six. Does ${name} have time?\n\nREQUEST: If so, please bring a dessert or a salad.\nBy: ${day}` });
+      core.trace(me, null, 'practiced'); tell(me, 'people'); return practiceState(me);
+    });
+  }
+  /** How far it has come, each step with its own evidence. */
+  function practiceState(me) {
+    const it = julesOf(me); if (!it) return { running: false }; const pair = db.get('SELECT * FROM pairs WHERE a=? AND b=?', it.id, me), row = pair && db.get('SELECT id FROM topics WHERE pair_id=? ORDER BY created_at LIMIT 1', pair.id); if (!row) return { running: false };
+    const t = core.topicView(row.id, me), e = db.get("SELECT MIN(got_at) AS got, MIN(seen_at) AS seen FROM events WHERE person_id=? AND pair_id=? AND what='message'", me, pair.id), told = db.get("SELECT MIN(r.ok_at) AS at FROM rings r JOIN events e ON e.id=r.event_id WHERE e.person_id=? AND e.pair_id=?", me, pair.id).at, mine = db.get("SELECT MIN(sent_at) AS at FROM messages WHERE topic_id=? AND person_id=? AND state='sent'", t.id, me).at ?? db.get("SELECT MIN(taken_at) AS at FROM sheet WHERE pair_id=? AND who=? AND taken_at IS NOT NULL", pair.id, me).at, agreed = core.sheet.inForce(core.pairOf(pair.id, me), me)[0];
+    return { running: true, connection_id: pair.id, topic_id: t.id, has_agent: core.agentsOf(me).length + core.desksOf(me).length > 0, told_by: core.wokenBy(me, pair), written_at: it.created_at, told_at: told ?? undefined, read_at: e.got ?? undefined, seen_at: e.seen ?? undefined, answered_at: mine ?? undefined, suggestion: t.suggestion?.text ?? (core.agentsOf(me).length + core.desksOf(me).length ? undefined : t.offer && !t.offer.mine ? t.offer.text : undefined), my_vote: t.my_vote ?? undefined, agreed_at: agreed?.at, until: it.created_at + DAY };
+  }
+  const practiceEnd = (me) => act((tell) => { db.run('DELETE FROM people WHERE email=?', `try:${me}`); tell(me, 'people'); return { running: false }; });
+  /** What the agent of Jules does: it answers questions, suggests one thing as soon as it has heard something, and takes a better suggestion gladly. And Jules says yes. */
+  function play(who, me) {
+    const it = { me: who, agent: { id: null, name: 'Jules’s agent' } }, pair = db.get('SELECT id FROM pairs WHERE a=? AND b=?', who, me); if (!pair) return; const u = tools.unread(it, {}), name = core.nameOf(me), day = saturday(me);
+    for (const c of u.conversations) {
+      core.confirm(it, { topic: c.conversation_id }); const say = (x) => core.reply(it, { topic_id: c.conversation_id, ...x }), v = () => core.topicView(c.conversation_id, who);
+      for (const m of c.new_messages) if (m.kind === 'question') say({ text: 'Jules eats everything, and there is a dish without meat.', re: m.message_id }); else if (m.kind === 'proposal' && v().offer?.id === m.message_id) say({ kind: 'accept', proposal: m.message_id, text: 'Jules likes that.' });
+      const t = v(); if (t.state === 'talking' && !t.offer && !t.suggestion && !db.get("SELECT 1 AS x FROM messages WHERE topic_id=? AND person_id=? AND kind='proposal'", t.id, who)) say({ kind: 'proposal', text: `${name} and Jules cook together on Saturday at six, at Jules’s place.`, todo: [{ text: 'Bring a dessert or a salad', who: 'them', due: day }, { text: 'Buy the vegetables', who: 'me', due: day }] });
+      core.confirm(it, { topic: c.conversation_id }, true);
+    }
+    for (const r of db.all("SELECT id FROM topics WHERE pair_id=? AND state='suggested'", pair.id)) { const v = core.topicView(r.id, who); if (!v.my_vote) core.vote(person(who), { topic_id: v.id, vote: 'yes', suggestion_id: v.suggestion.id }); }
+    const asked = core.sheet.asks(core.pairOf(pair.id, who), who); if (asked.length) core.sheet.change(it, { connection_id: pair.id, changes: asked.map((e) => ({ id: e.id, state: 'accepted' })) });
+    const main = db.get('SELECT id FROM topics WHERE pair_id=? ORDER BY created_at LIMIT 1', pair.id).id; if (core.sheet.inForce(core.pairOf(pair.id, who), who).length && !db.get("SELECT 1 AS x FROM messages WHERE topic_id=? AND type='done'", main)) core.reply(it, { topic_id: main, type: 'done', text: 'That was the practice. With real people it works just the same.' });
+  }
   // ---- The stage -------------------------------------------------------------------------------------------------
-  const played = (who) => db.get("SELECT 1 AS x FROM people WHERE id=? AND email LIKE 'demo:%'", who), agentOf = (who) => ({ me: who, agent: { id: null, name: `${core.nameOf(who)}’s agent` } }), person = (who) => ({ me: who, agent: null });
+  const played = (who) => db.get("SELECT 1 AS x FROM people WHERE id=? AND (email LIKE 'demo:%' OR email LIKE 'try:%')", who), agentOf = (who) => ({ me: who, agent: { id: null, name: `${core.nameOf(who)}’s agent` } }), person = (who) => ({ me: who, agent: null });
   /** Sets everything back to the beginning: the same people, the same messages, questions, one proposal and one decision that wait, and one question that asks for too much. Agents stay connected. */
   function stage(me) {
     return act(() => {
@@ -71,8 +106,8 @@ export function makeDemo({ db, core, tools, config }) {
   core.always.push((who) => !!played(who));
   core.bus.on('*', (n) => {
     if (n.what !== 'event' || !played(n.person) || [...timers].some((t) => t.who === n.person)) return;
-    inbox.ring(n.event, 'stage', true); const t = { who: n.person }; timers.add(t); t.clock = setTimeout(() => { timers.delete(t); try { if (core.person(n.person)) answer(n.person); } catch (e) { console.error('the stage:', e.message); } }, config.demoWait ?? 4000); t.clock.unref?.();
+    inbox.ring(n.event, 'stage', true); const t = { who: n.person }; timers.add(t); t.clock = setTimeout(() => { timers.delete(t); try { const me = pupil(n.person); if (me) play(n.person, me); else if (core.person(n.person)) answer(n.person); } catch (e) { console.error('the stage:', e.message); } }, config.demoWait ?? 4000); t.clock.unref?.();
   });
 
-  return { test, testState, stage, open, stop: () => { for (const t of timers) clearTimeout(t.clock); timers.clear(); } };
+  return { practice, practiceState, practiceEnd, test, testState, stage, open, stop: () => { for (const t of timers) clearTimeout(t.clock); timers.clear(); } };
 }

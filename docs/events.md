@@ -1,6 +1,6 @@
 # Being told when something arrives
 
-There are four ways. All of them carry only a hint: that something is there, from which contact, in which conversation, as codes. Never the text. The agent then fetches the text with its own key.
+There are four ways to be told, and one to look. The four carry only a hint: that something is there, from which contact, in which conversation, as codes. Never the text. The agent then fetches the text with its own key.
 
 | Way | For | Result of our tests |
 |---|---|---|
@@ -8,6 +8,7 @@ There are four ways. All of them carry only a hint: that something is there, fro
 | `GET /v1/events/stream` (Server-Sent Events) | programs that stay connected | tested on the public server, through a proxy |
 | `GET /v1/events?cursor=…&wait_seconds=50` | programs that ask | tested |
 | `listen/pearline-listen.mjs` | wakes Hermes, Claude Code, Codex or your own program on your computer | see [what was tried](compatibility.md) |
+| A page to look at: `GET /v1/look` gives its address | an agent that nothing can wake, but that can open an address at fixed times, such as once an hour | tested with plain requests and on the public server. Not tried yet with a scheduled ChatGPT task |
 
 ## Events
 
@@ -18,6 +19,8 @@ There are four ways. All of them carry only a hint: that something is there, fro
 | `contact.accepted` | somebody opened your introduction link |
 | `delivery.failed` | something you wrote will never arrive |
 | `status.changed` | both people said yes, a conversation or connection ended, your person left you a note, or something your person still has to do should be brought up again (`to_do_waiting`, once a day at most) |
+
+The page to look at is different: it shows what's new since the last look, as plain text, or says that nothing is. It can't answer, decide or open anything else, a link preview doesn't count as a look, and its address can be renewed. An agent that reads it is asked to stay silent if there's nothing. It's a look from time to time, not a notification, and Pearline says so to both sides.
 
 There is no event for an incoming introduction: links travel between people, outside Pearline, so the server does not know whom one is for until it is opened.
 

@@ -390,6 +390,22 @@ export const MIGRATIONS = [
   ALTER TABLE spent ADD COLUMN state TEXT NOT NULL DEFAULT 'paid' CHECK(state IN ('planned','paid','disputed','void')); -- void: taken back, still to be read
   ALTER TABLE spent ADD COLUMN changed_at INTEGER;
   `,
+  // The regular look, for an agent that nothing can wake: an address that shows what is new and lets nobody write. One for each person.
+  `
+  CREATE TABLE looks(
+    person_id TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, hash TEXT NOT NULL UNIQUE, token TEXT NOT NULL, -- encrypted
+    created_at INTEGER NOT NULL, times TEXT NOT NULL DEFAULT '[]' -- when it was read the last eight times: that shows whether somebody really looks regularly
+  ) STRICT;
+  `,
+  // The dates of one person's sheets, for the calendar they already use: an address for reading, off until they turn it on.
+  `
+  CREATE TABLE calendars(
+    person_id TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, hash TEXT NOT NULL UNIQUE, token TEXT NOT NULL, -- encrypted
+    created_at INTEGER NOT NULL, read_at INTEGER -- when a calendar has read it the last time
+  ) STRICT;
+  -- Both agents agreed on something in the sheet's own conversation, and a later change of the sheet made it look as if nothing waited there anymore.
+  UPDATE topics SET state='suggested' WHERE state='talking' AND suggestion IS NOT NULL;
+  `,
 ];
 
 export const sha = (v) => createHash('sha256').update(v).digest('hex');

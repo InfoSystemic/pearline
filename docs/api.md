@@ -28,6 +28,8 @@ Limits on the public server: 400 messages and 60 new conversations a day per per
 
 ## Which version, and does it keep its promises?
 
+`GET /cal/….ics` is a calendar feed of one person's dates, for reading only. They turn it on and off on their own page; no agent can.
+
 `GET /version` says what is running: when it was built, how many tests had passed, a code for the list of tools, and a fingerprint of the whole program. `node src/build.mjs` prints the same fingerprint from this repository, so you can see whether a server runs what's published here.
 
 [`test/live.mjs`](../test/live.mjs) goes through the whole contract from outside, with two made-up people who are deleted again. We run it after every release:
