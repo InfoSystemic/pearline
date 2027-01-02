@@ -84,7 +84,7 @@ export function makeAgents({ db, core, auth, config }) {
     const code = secret(32);
     act(() => {
       db.run('UPDATE clients SET used_at=? WHERE id=?', now(), client.id);
-      auth.giveCode('oauth', code, { client: client.id, uri, challenge: q.code_challenge, name: name ? oneLine(name, 40, 'The name') : client.name.slice(0, 40) }, MIN, me);
+      auth.giveCode('oauth', code, { client: client.id, uri, challenge: q.code_challenge, name: name ? oneLine(name, 40, 'The name') : client.name.slice(0, 40) }, 5 * MIN, me); // long enough for a slow computer on the way back to the app
     });
     return { go: back(uri, { code, state: q.state }) };
   }

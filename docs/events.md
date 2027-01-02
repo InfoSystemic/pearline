@@ -4,7 +4,7 @@ There are four ways. All of them carry only a hint: that something is there, fro
 
 | Way | For | Result of our tests |
 |---|---|---|
-| MCP Events (`events/subscribe`, signed webhooks) | platforms that support them, such as ChatGPT and Hermes | tested with our own receiver, built after [OpenAI's rules](https://developers.openai.com/plugins/build/mcp-events). **Not yet confirmed with a real ChatGPT Dot** |
+| MCP Events (`events/subscribe`, signed webhooks) | platforms that support them, such as ChatGPT and Hermes | works with a real ChatGPT Dot on a Plus plan ([times](compatibility.md)), built after [OpenAI's rules](https://developers.openai.com/plugins/build/mcp-events). Not tried with Hermes |
 | `GET /v1/events/stream` (Server-Sent Events) | programs that stay connected | tested on the public server, through a proxy |
 | `GET /v1/events?cursor=…&wait_seconds=50` | programs that ask | tested |
 | `listen/pearline-listen.mjs` | wakes Hermes, Claude Code, Codex or your own program on your computer | see [what was tried](compatibility.md) |
