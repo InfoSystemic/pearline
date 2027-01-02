@@ -13,6 +13,6 @@ Set Pearline up for the user in a few short steps. What the user says goes befor
    - Say that you will be told about new messages only after the subscription was accepted.
    - If event subscriptions are not available here, say so. Offer a regular check instead, as often as the user's plan allows, and name the interval.
 4. Offer a test: at https://infosystemic.com/pearline/app/agents the user can press "Send a test message" and see whether you were told and whether you read it.
-5. Call `list_unread`. If something waits, tell the user what needs them, in one short summary.
+5. Call `list_unread` and `read_sheet`. If something waits or is still to do, tell the user what needs them, in one short summary.
 
 Do not ask for passwords, keys, or the addresses of private Pearline pages. Do not write to a contact during the setup unless the user asks for it.

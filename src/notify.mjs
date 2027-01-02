@@ -89,7 +89,7 @@ export function makePush({ db, core, config, fetch: doFetch = fetch }) {
   // An agent that nothing can wake: if something has been lying in its inbox for ten minutes, its person hears of it, at most once in six hours.
   function nudge() {
     const t = core.now(), old = t - 600_000;
-    for (const r of db.all("SELECT e.person_id AS who, e.pair_id AS pair, COUNT(*) AS n FROM events e WHERE e.what='message' AND e.done_at IS NULL AND e.got_at IS NULL AND e.ack_at IS NULL AND e.seen_at IS NULL AND e.at<? AND e.at>? AND e.person_id IN (SELECT person_id FROM push) GROUP BY e.person_id, e.pair_id", old, t - 86_400_000)) {
+    for (const r of db.all("SELECT e.person_id AS who, e.pair_id AS pair, COUNT(*) AS n FROM events e WHERE e.what='message' AND e.detail IS NULL AND e.done_at IS NULL AND e.got_at IS NULL AND e.ack_at IS NULL AND e.seen_at IS NULL AND e.at<? AND e.at>? AND e.person_id IN (SELECT person_id FROM push) GROUP BY e.person_id, e.pair_id", old, t - 86_400_000)) {
       const p = core.pairOf(r.pair, r.who); if (alone(r.who) || core.quiet(p, r.who) || core.wokenBy(r.who, p) || watching.has(r.who)) continue;
       try { core.limit(`nudge:${r.who}`, 1, 21_600_000); } catch { continue; }
       push(r.who, [`${core.calls(core.pairOf(r.pair, r.who), r.who)}’s agent wrote to yours`, 'Ask your agent: “What is new in Pearline?”'], '/app', 'nudge');

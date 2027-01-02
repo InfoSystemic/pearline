@@ -46,3 +46,5 @@ footer span:last-child { display: flex; gap: 18px; }
 .fine.center { text-align: center; }
 @media (max-width: 700px) { .then { grid-template-columns: 1fr; } }
 .begin { max-width: 640px !important; gap: 20px !important; } .begin h1 { font-size: clamp(34px, 5vw, 46px); }
+.prose pre { background: var(--softer); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 14px; line-height: 1.55; } .prose code { font-size: .92em; overflow-wrap: anywhere; } .prose pre code { overflow-wrap: normal; font-size: 1em; }
+.prose ol { list-style: decimal; padding-left: 1.5em; } .prose ol li { margin: .5em 0; }

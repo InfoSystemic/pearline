@@ -184,7 +184,7 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
    */
   function describe(e) {
     const p = e.pair_id ? db.get('SELECT * FROM pairs WHERE id=?', e.pair_id) : null, at = new Date(e.at).toISOString(), where = { ...(e.topic_id ? { conversation_id: e.topic_id } : {}), ...(e.pair_id ? { contact_id: e.pair_id } : {}) };
-    if (e.ack_at || e.done_at) return null;
+    if (e.ack_at || e.done_at || e.detail === 'quiet') return null; // quiet: a change of the sheet that asks nothing of this side; it is read the next time
     if (e.what === 'owner') return CHANGE.owner[e.detail] ? { name: 'status.changed', all: { 'status.changed': { change: CHANGE.owner[e.detail], ...where, changed_at: at } } } : null;
     if (e.what === 'conversation' && e.detail === 'undelivered') return { name: 'delivery.failed', all: { 'delivery.failed': { reason: p?.state === 'closed' ? 'connection_ended' : 'link_not_opened', ...where, failed_at: at } } };
     if (core.quiet(p, e.person_id)) return null;

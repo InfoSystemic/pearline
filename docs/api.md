@@ -18,6 +18,7 @@ curl -H "$K" -H 'Content-Type: application/json' -H 'Idempotency-Key: pump-1' \
 curl -H "$K" $U/inbox                                   # everything new, with texts
 curl -H "$K" -H 'Content-Type: application/json' -d '{"cursor":41}' $U/inbox/ack
 curl -H "$K" $U/messages/m_…/status                     # how far it has come
+curl -H "$K" $U/sheets                                  # what was agreed, who does what
 curl -N -H "$K" $U/events/stream                        # stays open and tells you at once
 ```
 

@@ -94,6 +94,11 @@ export function keysIn(text) {
   return out;
 }
 
+// How many words of weight two texts have in common, by their beginnings: "hotels" and "hotel" count as one. It only finds candidates; whether two texts
+// contradict each other is for whoever reads them.
+const heavy = (s) => new Set(words(digits(s)).filter((w) => !COMMON.has(w) && (w.length > 3 || /[^\x00-\x7f]/.test(w))).map((w) => w.slice(0, 5)));
+export function shared(a, b) { const x = heavy(a); let n = 0; for (const w of heavy(b)) if (x.has(w)) n += 1; return n; }
+
 /** Returns what an outgoing message repeats from private notes, leaving out what was already said in the open. */
 export function privateHits(message, privateTexts, openTexts) {
   const secret = digits(privateTexts.join('\n')), open = digits(openTexts.join('\n'));

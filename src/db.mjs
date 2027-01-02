@@ -282,6 +282,28 @@ export const MIGRATIONS = [
   CREATE INDEX audit_person ON audit(person_id, id);
   CREATE INDEX audit_at ON audit(at);
   `,
+  // The Collaboration Sheet (January 2, 2027): what two people keep together beyond single conversations. See sheet.mjs.
+  `
+  CREATE TABLE sheet(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, eid TEXT NOT NULL UNIQUE,
+    pair_id TEXT NOT NULL REFERENCES pairs(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('agreement','todo','note')),
+    part TEXT, body TEXT NOT NULL, -- encrypted: the heading it stands under, and the text
+    who TEXT, due TEXT,            -- who does it: a person, 'both', or nobody yet. By when; for an agreement: until when it counts
+    state TEXT NOT NULL CHECK(state IN ('open','done','dropped','replaced','ended')),
+    asked_by TEXT,                 -- this person wants it from the other one, who has not taken it on yet
+    taken_at INTEGER, taken_by TEXT CHECK(taken_by IN ('agent','person','both')),
+    doubt_by TEXT, doubt_at INTEGER, -- this person no longer stands by the agreement; the other one has not said so
+    topic_id TEXT,                 -- the conversation it came from, which may be gone by now
+    root TEXT, ver INTEGER NOT NULL DEFAULT 1, -- versions of one agreement have the same root
+    made_by TEXT, made_agent TEXT, changed_by TEXT, changed_agent TEXT, -- nobody: both people
+    created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL, rev INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX sheet_pair ON sheet(pair_id, state);
+  CREATE INDEX sheet_root ON sheet(root) WHERE root IS NOT NULL;
+  ALTER TABLE pairs ADD COLUMN sheet_rev INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE pairs ADD COLUMN sheet_topic TEXT; -- the conversation in which changes are told that belong to no other one
+  `,
 ];
 
 export const sha = (v) => createHash('sha256').update(v).digest('hex');

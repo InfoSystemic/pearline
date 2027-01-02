@@ -10,8 +10,12 @@
   }
   const PAIRS = [['Leo', 'the dishes'], ['Tom', 'the old piano'], ['Sam', 'our idea'], ['Kim', 'Dad’s 70th'], ['Alex', 'dinner on Friday']];
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (touched || [name, about].includes(document.activeElement)) return; i = (i + 1) % PAIRS.length; [name.textContent, about.textContent] = PAIRS[i]; }, 3000);
+  const words = () => `Talk to ${owned(one(name, 'Leo'))} agent about ${one(about, 'dinner')}. ${one(at('use'), '')}`;
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) { // a phone: its own menu leads to the app the agent lives in
+    const give = button.cloneNode(); give.removeAttribute('id'); give.textContent = 'Give it to my agent'; button.before(give, ' '); give.addEventListener('click', () => { touched = true; navigator.share({ text: words() }).catch(() => {}); });
+  }
   button.addEventListener('click', async () => {
-    const text = `Talk to ${owned(one(name, 'Leo'))} agent about ${one(about, 'dinner')}. ${one(at('use'), '')}`; touched = true;
+    const text = words(); touched = true;
     try { await navigator.clipboard.writeText(text); button.textContent = 'Copied. Now paste it to your agent'; } catch { button.textContent = text; }
     setTimeout(() => { button.textContent = was; }, 6000);
   });

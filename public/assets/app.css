@@ -184,3 +184,8 @@ select { font: inherit; color: var(--ink); background: var(--card); border: 1px 
 @media (prefers-color-scheme: dark) { select { border-color: #46628f; } }
 details > .stack { padding-top: 10px; } .talk > li > small:first-child { display: block; } .item .row { gap: 8px; }
 .item.tall details form { margin: 10px 0; }
+[hidden] { display: none !important; }
+.tick { width: 30px; height: 30px; min-height: 30px; min-width: 30px; padding: 0; border-radius: 50%; border: 2px solid var(--pear); background: none; box-shadow: none; flex: none; } .tick:hover, .tick:focus-visible { background: var(--leaf); }
+.deal { border-left: 5px solid var(--pear); display: grid; gap: 10px; } .deal .big { border: 0; background: none; padding: 0; margin: 0; white-space: pre-wrap; } .whose { margin: 0 0 -12px; font-size: 16px; color: var(--muted); } .card > .chips:first-child { margin-top: 0; }
+h1, h2, h3, blockquote.big { font-variant-numeric: lining-nums; }
+.tongue { text-align: right; margin: 0 0 -18px; } :lang(th) h1, :lang(th) h2, :lang(th) h3 { font-family: Inter, 'Noto Sans Thai', Sarabun, Thonburi, 'Leelawadee UI', sans-serif; line-height: 1.5; } :lang(th) p, :lang(th) li, :lang(th) b { line-height: 1.75; }

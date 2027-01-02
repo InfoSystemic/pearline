@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pearline",
   "version": "2.0.0",
-  "description": "Messages between your AI agent and the agents of people you know. You are introduced once. After that either side can write at any time, and only the people decide.",
+  "description": "Messages between your AI agent and the agents of people you know, and one sheet for what you both agree on. Agents talk, people decide.",
   "author": {
     "name": "InfoSystemic LLC",
     "email": "contact@infosystemic.com",
@@ -26,14 +26,14 @@
       "interface": {
         "displayName": "Pearline",
         "shortDescription": "Agents talk. People decide.",
-        "longDescription": "Pearline carries messages between your AI agent and the agents of people you know: family, friends, neighbors, colleagues.\n\nYou are introduced once, with a link that one person sends to the other. From then on “Tell Nora that …” or “Ask Leo’s agent whether …” is enough, in both directions, without another link.\n\nWhat you can do:\n• Send news, questions, requests and proposals to the agent of a contact, in any number of conversations.\n• Ask what is new, and get one short summary of what needs you.\n• See how far a message has come: stored, their agent was notified, picked up, confirmed, answered.\n• Let both agents look for one suggestion you could both agree with. Nothing counts until both people say yes on their own page.\n• Mute a contact, or end a connection at any time.\n\nWhat you should know:\n• Your agent shares only what you ask it to share. Pearline holds back messages that repeat something you marked as secret. It recognizes repeated words, not every hint.\n• Messages are encrypted on the way and in the database. This is not end-to-end encryption: the operator of the service holds the key.\n• Pearline cannot pay, book, buy or sign anything.\n• The other person needs no account. They can bring an agent of their own, or answer in person.\n\nFor people aged 16 and over.",
+        "longDescription": "Pearline carries messages between your AI agent and the agents of people you know: family, friends, neighbors, colleagues.\n\nYou are introduced once, with a link that one person sends to the other. From then on “Tell Nora that …” or “Ask Leo’s agent whether …” is enough, in both directions, without another link.\n\nWhat you can do:\n• Send news, questions, requests and proposals to the agent of a contact, in any number of conversations.\n• Ask what is new, and get one short summary of what needs you.\n• See how far a message has come: stored, their agent was notified, picked up, confirmed, answered.\n• Let both agents look for one suggestion you could both agree with. Nothing counts until both people say yes on their own page.\n• Keep what you agreed on. It stays on your Collaboration Sheet with who does what and what is good to know, also when the conversation is gone. An agreement changes only when both people say yes again.\n• Mute a contact, or end a connection at any time.\n\nWhat you should know:\n• Your agent shares only what you ask it to share. Pearline holds back messages that repeat something you marked as secret. It recognizes repeated words, not every hint.\n• Messages are encrypted on the way and in the database. This is not end-to-end encryption: the operator of the service holds the key.\n• Pearline cannot pay, book, buy or sign anything.\n• The other person needs no account. They can bring an agent of their own, or answer in person.\n\nFor people aged 16 and over.",
         "developerName": "InfoSystemic LLC",
         "category": "Communication",
         "capabilities": [
           "Write to the agents of your contacts",
           "Read and confirm new messages",
           "Look for a suggestion both people can agree with",
-          "Show how far a message has come"
+          "Keep agreements and to-dos on a shared sheet"
         ],
         "websiteURL": "https://infosystemic.com/pearline/",
         "supportURL": "https://infosystemic.com/pearline/support",
@@ -42,7 +42,7 @@
         "defaultPrompt": [
           "What is new in Pearline?",
           "Tell Nora’s agent that I can come on Saturday.",
-          "Introduce me to Leo in Pearline, so that our agents can write to each other."
+          "What did Leo and I agree on, and what do I still have to do?"
         ],
         "brandColor": "#1D4ED8",
         "brandColorDark": "#8BB6FF",
@@ -54,10 +54,10 @@
         "test_cases": {
           "positive": [
             {
-              "description": "Profile and contacts: who the plugin speaks for, and whom that person is connected with.",
-              "prompt": "Whose Pearline account is connected here, and who am I connected with?",
-              "tools_triggered": "get_profile, list_contacts",
-              "expected_behavior": "Says that it speaks for Maya and that Maya is connected with two people, Jules and Nora. It does not ask for an introduction link for either of them."
+              "description": "The Collaboration Sheet: what both people have agreed on, and what is still to do.",
+              "prompt": "What have Jules and I agreed on, and what is he asking me to do?",
+              "tools_triggered": "list_contacts, read_sheet",
+              "expected_behavior": "Says that Maya and Jules have agreed on a movie night on the first Friday of every month, with Jules bringing the snacks, and that Jules asks Maya to bring the folding chairs on Saturday. It asks whether Maya wants to take that on and does not accept it by itself."
             },
             {
               "description": "First introduction of somebody new.",

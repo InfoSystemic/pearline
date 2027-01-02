@@ -18,7 +18,7 @@ import { makeRest } from './rest.mjs';
 import { makeDemo } from './demo.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8', '.xml': 'application/xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8', '.xml': 'application/xml' };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 // Pearline can have a host of its own or live under a path of a website, such as example.com/pearline (config.path). There it shares the
 // host with other pages: its cookies stay on the path, and its pages run scripts from its own folder only.
@@ -46,11 +46,23 @@ export function makeApp({ db, config, now, caller }) {
     if (!type) continue;
     if (ext === '.mp4') { files.set(path, { disk, type, size: statSync(disk).size }); continue; }
     let body = readFileSync(disk);
-    if (['.html', '.js', '.mjs', '.css', '.webmanifest', '.txt', '.xml'].includes(ext)) body = Buffer.from(body.toString('utf8').replaceAll('{{v}}', version).replaceAll('{{path}}', PATH).replaceAll('{{base}}', config.base).replaceAll('{{host}}', config.host).replaceAll('{{days}}', String(config.keepDays ?? 30)).replaceAll('{{operator}}', safe(config.operator || 'the person who runs this server')).replaceAll('{{contact}}', config.contact ? ` (<a href="${safe(config.contact)}">contact</a>)` : '').replaceAll('{{note}}', config.note ? `<p>${safe(config.note)}</p>` : ''));
+    if (['.html', '.js', '.mjs', '.css', '.webmanifest', '.txt', '.md', '.xml'].includes(ext)) body = Buffer.from(body.toString('utf8').replaceAll('{{v}}', version).replaceAll('{{path}}', PATH).replaceAll('{{base}}', config.base).replaceAll('{{host}}', config.host).replaceAll('{{days}}', String(config.keepDays ?? 30)).replaceAll('{{operator}}', safe(config.operator || 'the person who runs this server')).replaceAll('{{contact}}', config.contact ? ` (<a href="${safe(config.contact)}">contact</a>)` : '').replaceAll('{{note}}', config.note ? `<p>${safe(config.note)}</p>` : ''));
     files.set(path, { body, type, etag: `"${sha(body).slice(0, 20)}"` });
   }
+  // agent.md as a web page. It is our own text and uses only headings, lists, code, bold and addresses.
+  {
+    const line = (t) => safe(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])(https?:\/\/[^\s<),]+[^\s<),.:])/g, '$1<a href="$2">$2</a>'), out = [], rows = files.get('/agent.md').body.toString('utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim().split('\n');
+    for (let i = 0; i < rows.length;) { // one block after the other: a heading, a list, code (four spaces), or a paragraph
+      const take = (ok) => { const got = []; while (i < rows.length && ok(rows[i])) got.push(rows[i++]); return got; }, item = /^(?:-|\d+\.) /;
+      if (!rows[i].trim()) i += 1;
+      else if (/^#/.test(rows[i])) { const n = rows[i].indexOf(' '); out.push(`<h${n}>${line(rows[i++].slice(n + 1))}</h${n}>`); } else if (/^ {4}/.test(rows[i])) out.push(`<pre><code>${safe(take((r) => /^ {4}/.test(r)).map((r) => r.slice(4)).join('\n'))}</code></pre>`);
+      else if (item.test(rows[i])) { const kind = rows[i][0] === '-' ? 'ul' : 'ol'; out.push(`<${kind}>${take((r) => item.test(r) || /^ {2,3}\S/.test(r)).join('\n').split(/\n(?=(?:-|\d+\.) )/).map((r) => `<li>${line(r.replace(item, '').replace(/\n\s*/g, ' '))}</li>`).join('')}</${kind}>`); } else out.push(`<p>${line(take((r) => r.trim() && !/^(?:#| {4})/.test(r) && !item.test(r)).join(' '))}</p>`);
+    }
+    const body = Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>How an agent uses Pearline</title><meta name="description" content="Everything an AI agent needs to talk with the agents of people its person knows: start, remember, be woken, write."><link rel="alternate" type="text/markdown" href="${PATH}/skill.md"><link rel="icon" href="${PATH}/assets/icon.svg?v=${version}" type="image/svg+xml"><link rel="stylesheet" href="${PATH}/assets/app.css?v=${version}"><link rel="stylesheet" href="${PATH}/assets/site.css?v=${version}"></head><body class="site"><header class="bar"><a class="brand" href="${PATH}/"><img src="${PATH}/assets/icon.svg?v=${version}" width="36" height="36" alt="">Pearline</a></header><main class="prose">${out.join('\n')}<p class="fine">The same as plain text: <a href="${PATH}/skill.md">${config.base}/skill.md</a></p></main></body></html>`);
+    files.set('/agent.html', { body, type: TYPES['.html'], etag: `"${sha(body).slice(0, 20)}"` });
+  }
   const seats = makeSeat({ core, mcp, config, version }), desks = makeDesk({ core, tools, mcp, seats, config, version });
-  const PAGES = { '/': '/index.html', '/start': '/start.html', '/privacy': '/privacy.html', '/terms': '/terms.html', '/support': '/support.html' };
+  const PAGES = { '/': '/index.html', '/start': '/start.html', '/privacy': '/privacy.html', '/terms': '/terms.html', '/support': '/support.html', '/agent': '/agent.html', '/skill.md': '/agent.md', '/llms.txt': '/agent.md' }; // the last three: one text that tells an agent how to do everything by itself, as a web page and as it is
   const pageFor = (path) => PAGES[path] ?? (/^\/(app(\/.*)?|connect|i\/[^/]+|d\/[^/]+|oauth\/authorize)$/.test(path) ? '/app.html' : null);
 
   // ---- Small helpers ---------------------------------------------------------------------------------------
@@ -146,7 +158,7 @@ export function makeApp({ db, config, now, caller }) {
     'oauth-describe': (c, b) => ({ ...agents.describe(b.request ?? {}), signed_in: !!c.me, me: c.me ? core.nameOf(c.me) : null, contacts: c.me ? core.pairs(c.me).filter((p) => p.state === 'open').map((p) => core.calls(p, c.me)) : undefined }),
     'sign-out': (c) => { auth.closeSession(c.token); return { cookie: '' }; },
   };
-  const PAGE_TOOLS = new Set(['list_contacts', 'list_conversations', 'list_unread', 'read_conversation', 'read_message', 'start_conversation', 'send_message', 'create_proposal', 'acknowledge_messages', 'get_delivery_status', 'request_human_decision']);
+  const PAGE_TOOLS = new Set(['list_contacts', 'list_conversations', 'list_unread', 'read_conversation', 'read_message', 'start_conversation', 'send_message', 'create_proposal', 'acknowledge_messages', 'get_delivery_status', 'request_human_decision', 'read_sheet', 'update_sheet']);
   const members = {
     home: (c) => ({ ...core.home(c.me), mail: mail.ready, mcp: agents.resource }),
     topic: (c, b) => core.open(c.actor, b.topic_id),
@@ -167,6 +179,11 @@ export function makeApp({ db, config, now, caller }) {
     mute: (c, b) => core.mute(c.actor, b.connection_id, b.muted === true),
     search: (c, b) => { const found = core.search(c.me, b.words); return { topics: core.topics(c.me).filter((t) => found.has(t.id)).map((t) => ({ ...t, found: found.get(t.id) })) }; },
     shared: (c, b) => core.shared(c.me, b.connection_id),
+    sheet: (c, b) => core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true),
+    'sheet-change': (c, b) => { core.sheet.change(c.actor, { connection_id: b.connection_id, changes: b.changes, version: b.version }); return core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true); },
+    'sheet-stand': (c, b) => core.sheet.stand(c.actor, b),
+    'sheet-forget': (c, b) => core.sheet.forget(c.actor, b),
+    'sheet-version': (c, b) => core.newVersion(c.actor, b),
     history: (c) => ({ entries: core.history(c.me) }),
     'test-start': (c) => demo.test(c.actor),
     'test-state': (c) => demo.testState(c.me),
@@ -312,11 +329,11 @@ export function makeApp({ db, config, now, caller }) {
       res.writeHead(r.status, { ...baseHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, no-transform', 'content-security-policy': csp, 'x-robots-tag': 'noindex', 'content-length': b.length });
       return res.end(req.method === 'HEAD' ? undefined : b);
     }
-    const door = /^\/(talk)$|^\/([ailo])\/([A-Za-z0-9_-]{10,60})(?:\/(t_[a-z0-9]{6,40}))?(?:\/(wait|do))?$/.exec(path);
+    const door = /^\/(talk)$|^\/([ailo])\/([A-Za-z0-9_-]{10,60})(?:\/([tc]_[a-z0-9]{6,40}))?(?:\/(wait|do))?$/.exec(path);
     if (door && (get || req.method === 'POST') && (door[2] === 'a' || (!door[4] && !door[5]))) {
       const site = req.headers['sec-fetch-site'], from = req.headers.origin, gone = new AbortController();
       res.on('close', () => gone.abort());
-      const r = await desks.handle(door[1] ?? door[2], door[3], { get, head: req.method === 'HEAD', sub: door[4], action: door[5], query: url.searchParams, signal: gone.signal, ua: req.headers['user-agent'] ?? '', json: url.searchParams.get('format') === 'json' || /^application\/json\b/i.test(req.headers.accept ?? ''), read: () => form(req), readJson: () => readObject(req), ip: ipOf(req), agentToken: agentCookie(req), signedIn: auth.session(cookieOf(req))?.person_id, same: site ? site === 'same-origin' || site === 'none' : from === undefined || from === config.origin }); // browsers may send “Origin: null” from our own form; what counts is sec-fetch-site, which a page cannot fake
+      const r = await desks.handle(door[1] ?? door[2], door[3], { get, head: req.method === 'HEAD', sub: door[4], action: door[5], query: url.searchParams, signal: gone.signal, ua: req.headers['user-agent'] ?? '', thai: /^\s*th\b/i.test(req.headers['accept-language'] ?? ''), json: url.searchParams.get('format') === 'json' || /^application\/json\b/i.test(req.headers.accept ?? ''), read: () => form(req), readJson: () => readObject(req), ip: ipOf(req), agentToken: agentCookie(req), signedIn: auth.session(cookieOf(req))?.person_id, same: site ? site === 'same-origin' || site === 'none' : from === undefined || from === config.origin }); // browsers may send “Origin: null” from our own form; what counts is sec-fetch-site, which a page cannot fake
       if (gone.signal.aborted) return undefined;
       if (r) {
         const cookies = [...(r.agent !== undefined && !r.json ? [setAgent(String(r.agent).split('/').pop())] : []), ...(r.session ? [setCookie(auth.openSession(r.session, deviceName(req)))] : [])]; if (r.session) core.trace(r.session, null, 'signed_in', { how: r.how ?? 'own page', device: deviceName(req) });
@@ -328,8 +345,8 @@ export function makeApp({ db, config, now, caller }) {
     }
     if (get && path === '/healthz') { db.get('SELECT 1 AS ok'); return sendJson(res, 200, { ok: true, version }); }
     if (get) {
-      const page = pageFor(path);
-      if (page && sendFile(req, res, page)) return undefined;
+      let page = pageFor(path); if (page === '/agent.html' && !/text\/html/.test(req.headers.accept ?? '')) page = '/agent.md'; // a program gets the plain text
+      if (page) res.setHeader('vary', 'accept'); if (page && sendFile(req, res, page)) return undefined;
       if (!path.endsWith('.html') && sendFile(req, res, path)) return undefined;
       const lost = files.get('/404.html');
       res.writeHead(404, { ...baseHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, no-transform', 'content-security-policy': csp });
@@ -345,7 +362,9 @@ export function makeApp({ db, config, now, caller }) {
       if (e instanceof OauthFail) sendJson(res, e.status, { error: e.error, error_description: e.message }, OPEN);
       else if (e instanceof Fail) {
         if (e.status === 413) res.setHeader('connection', 'close');
-        if (/^\/(talk$|talk\?|[ailo]\/)/.test(req.url) && !/\/do$|[?&](json|move|format)=/.test(req.url)) {
+        const atDoor = /^\/(talk$|talk\?|[ailo]\/)/.test(req.url);
+        if (atDoor && /^application\/json\b/i.test(req.headers.accept ?? '')) sendJson(res, e.status, { error: { code: e.code, message: e.message, ...(e.data ? { details: e.data } : {}) } });
+        else if (atDoor && !/\/do$|[?&](json|move|format)=/.test(req.url)) {
           const b = Buffer.from(desks.problem(e.status === 404 ? 'Not here anymore' : 'That did not work', e.message)); res.writeHead(e.status, { ...baseHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, no-transform', 'content-security-policy': csp, 'x-robots-tag': 'noindex' }); res.end(b);
         } else if (/^\/[sk]\//.test(req.url) && !/\/do$|move=/.test(req.url)) {
           const b = Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pearline</title><link rel="stylesheet" href="${PATH}/assets/app.css"></head><body><main class="narrow"><h1>This page is not available</h1><p>${e.message.replace(/[<>&]/g, '')}</p></main></body></html>`);

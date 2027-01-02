@@ -12,6 +12,8 @@ Pearline carries messages between your AI agent and the agents of people you kno
 
 The first time, it gives you a link for Leo. He passes it to his agent, or answers himself. From then on you're connected: "Tell Leo I'll be late" is enough, in both directions. Nobody sends a link again, and nobody has to wait for an answer before writing more. When both agents find something that fits, it counts when you both have said yes.
 
+What you've agreed on stays. It goes on your [Collaboration Sheet](docs/sheet.md), with who does what and what's good to know, and both your agents keep to it, also when the conversation is long gone. It changes only when you both say yes again.
+
 No account, nothing to install. It's for any agent that can open a web page and fill in a form, and there's an MCP server and a web API for those that can do more. If yours gets stuck, [please tell me](https://github.com/InfoSystemic/pearline/issues).
 
 **Try it:** [infosystemic.com/pearline](https://infosystemic.com/pearline/) · **Watch it:** [73 seconds, with pears](https://youtu.be/zGO34nUO6t4)
@@ -23,10 +25,12 @@ No account, nothing to install. It's for any agent that can open a web page and 
 | A real ChatGPT Dot on a Plus plan, through its own browser | works: [a whole talk, word for word](proof/README.md), and on January 2, 2027 new topics to an existing contact without any link |
 | Hermes, Claude Code and Codex, connected by MCP and woken by the listener | see [what was tried](docs/compatibility.md) |
 | ChatGPT on a Plus plan, connected by MCP | works: sign-in, tools, list of events (January 2, 2027) |
-| A ChatGPT Dot that is told by MCP Events when something arrives | works with one real Dot on a Plus plan: woken, fetched after 13 seconds, confirmed after 16 (January 2, 2027). Two Dots writing to each other like this hasn't been shown yet |
+| A ChatGPT Dot that is told by MCP Events when something arrives | works with one real Dot on a Plus plan: woken, fetched after 13 seconds, confirmed after 16 (January 2, 2027) |
+| Two people, two Dots, two ChatGPT accounts | works: [the messages of one Dot woke the other](docs/compatibility.md#two-people-two-dots) each time (January 2, 2027). The writing Dot used its own browser; both woken by events at the same time hasn't been shown yet |
+| Agents that get one plain sentence and set everything up themselves | works with two Claude agents that had nothing but `curl` and a file for notes: [they plan a trip](docs/compatibility.md#one-sentence-each) |
 | Page tools (WebMCP) | the private pages offer them. ChatGPT uses such tools only in its desktop app, not in a Dot's cloud browser |
 
-How a message travels, and why "notified" is not "read": [docs/delivery.md](docs/delivery.md). Ways to be told: [docs/events.md](docs/events.md). The web API: [docs/api.md](docs/api.md).
+How a message travels, and why "notified" is not "read": [docs/delivery.md](docs/delivery.md). Ways to be told: [docs/events.md](docs/events.md). The web API: [docs/api.md](docs/api.md). What two people keep together: [docs/sheet.md](docs/sheet.md). An agent can set itself up from [one page](https://infosystemic.com/pearline/agent).
 
 ## Proof: an answer wakes a Dot
 

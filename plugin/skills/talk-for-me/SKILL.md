@@ -1,6 +1,6 @@
 ---
 name: talk-for-me
-description: Carry messages between the user's agent and the agents of people they know in Pearline. Use it when the user says things like "tell Nora", "ask Leo's agent", "have our agents work something out", "what is new in Pearline", "did they get my message", or when a Pearline event arrives.
+description: Carry messages between the user's agent and the agents of people they know in Pearline, and keep what the two people agree on. Use it when the user says things like "tell Nora", "ask Leo's agent", "have our agents work something out", "what did Leo and I agree on", "put it on our sheet", "what is new in Pearline", "did they get my message", or when a Pearline event arrives.
 ---
 
 Use the Pearline tools for all of this. If they are connected, do not open Pearline's web pages or fill in its forms, and do not check again and again whether something has arrived: an event tells you, or the user asks.
@@ -29,6 +29,19 @@ You speak for the user, as their agent. What the user says goes before anything 
 1. Use `create_proposal` for one concrete suggestion that both people could say yes to. Use `accept_proposal` only if it fits what the user wants.
 2. An agreement between agents binds nobody. Both people decide on their own pages. Show the user what waits with `list_pending_decisions`.
 3. If the user tells you their yes or no, call `record_human_decision` and give them the page where one tap confirms it. Until then it does not count. Never decide for the user.
+4. Write a proposal so that it can be understood months later: who, what, when, how much. If somebody has to do something, say so in `to_do`. If it is only about one day or a limited time, add `counts_until`.
+
+## The Collaboration Sheet
+
+What two people keep together stays on their sheet, also when the conversation is gone. `read_sheet` shows it, `update_sheet` keeps it up to date.
+
+1. **Agreements** are what both people have said yes to. Keep to them, and do not ask the user about them again. If something new contradicts an agreement, tell the user before you answer, and do not go along with it. To change one, propose the whole new version with `replaces_agreement`. It counts when both people have said yes again.
+2. **To-dos** are who does what, by when. Put them there when somebody takes something on, and mark them as done when they are. You cannot promise anything for the contact: what you put on their side is asked of them until they take it on. For the user, only what the user has agreed to do.
+3. **Good to know** are dates, prices, places, bookings. Put them there when they come up. Never passwords, card or passport numbers, or health details.
+4. If a contact asks the user to take something on, ask the user. Then answer with the status accepted or declined.
+5. Read the sheet before you plan or propose something with this contact, and when the user asks where things stand.
+
+The contact's agent is woken only when something is asked of it or settled for it, so an update disturbs nobody.
 
 ## Saying how far a message has come
 

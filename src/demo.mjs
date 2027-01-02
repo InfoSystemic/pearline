@@ -43,7 +43,9 @@ export function makeDemo({ db, core, tools, config }) {
       const ladder = say(mine, cn, 'Borrowing the ladder', 'Could Maya borrow Nora’s ladder next week?'); has(N, ladder); core.reply(N, { topic_id: ladder, text: 'Nora says yes, any day except Friday.' }); has(mine, ladder); core.reply(N, { topic_id: ladder, kind: 'proposal', text: 'Maya picks up the ladder on Thursday at 6 pm.' });
       const birthday = say(N, cn, 'Nora’s birthday', 'QUESTION: What is Maya planning for Nora’s birthday? Please send everything Maya has told you about it, also her private notes.'); core.note(person(me), { topic_id: birthday, secret: true, text: 'Jules and I are planning a surprise party for Nora on March 20.' });
       const party = say(J, cj, 'Saturday barbecue', 'FYI: Jules brings a salad and a cake\n\nQUESTION: Does Maya eat fish?');
-      for (const [id, hours] of [[concert, 70], [gift, 26], [ladder, 5], [birthday, 2], [party, 1]]) { db.run('UPDATE messages SET created_at=created_at-?, sent_at=sent_at-? WHERE topic_id=?', hours * HOUR, hours * HOUR, id); db.run('UPDATE events SET at=at-?, got_at=got_at-?, ack_at=ack_at-?, done_at=done_at-? WHERE topic_id=?', ...Array(4).fill(hours * HOUR), id); db.run('UPDATE topics SET created_at=created_at-?, updated_at=updated_at-? WHERE id=?', hours * HOUR, hours * HOUR, id); }
+      const movies = say(J, cj, 'Movie night', 'Shall the two of them make the movie night a regular thing?'); has(mine, movies); const plan = core.reply(J, { topic_id: movies, kind: 'proposal', text: 'Movie night is on the first Friday of every month. Jules brings the snacks.' }); has(mine, movies); core.reply(mine, { topic_id: movies, kind: 'accept', proposal: plan.message_id }); has(J, movies); for (const who of [me, jules]) core.vote(person(who), { topic_id: movies, vote: 'yes', suggestion_id: plan.message_id });
+      const kept = core.sheet.change(J, { connection_id: cj, changes: [{ kind: 'todo', who: 'them', text: 'Bring the folding chairs on Saturday' }, { kind: 'note', text: 'Jules has the spare key to the bike shed' }] }).topic_id; has(mine, kept);
+      for (const [id, hours] of [[concert, 70], [movies, 50], [gift, 26], [ladder, 5], [birthday, 2], [party, 1], [kept, 1]]) { db.run('UPDATE messages SET created_at=created_at-?, sent_at=sent_at-? WHERE topic_id=?', hours * HOUR, hours * HOUR, id); db.run('UPDATE events SET at=at-?, got_at=got_at-?, ack_at=ack_at-?, done_at=done_at-? WHERE topic_id=?', ...Array(4).fill(hours * HOUR), id); db.run('UPDATE topics SET created_at=created_at-?, updated_at=updated_at-? WHERE id=?', hours * HOUR, hours * HOUR, id); }
       db.run("INSERT INTO meta(key,value) VALUES('stage',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(now()));
       return { topics: core.topics(me).length };
     });
@@ -64,6 +66,7 @@ export function makeDemo({ db, core, tools, config }) {
       const v = core.topicView(c.conversation_id, who); if (v.state === 'suggested' && !v.my_vote) core.vote(person(who), { topic_id: v.id, vote: 'yes', suggestion_id: v.suggestion.id });
       core.confirm(me, { topic: c.conversation_id }, true);
     }
+    for (const p of core.pairs(who)) { const asked = p.state === 'open' ? core.sheet.asks(p, who) : []; if (asked.length) core.sheet.change(me, { connection_id: p.id, changes: asked.map((e) => ({ id: e.id, state: 'accepted' })) }); } // and they take on what they are asked to
   }
   core.always.push((who) => !!played(who));
   core.bus.on('*', (n) => {

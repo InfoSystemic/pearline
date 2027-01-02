@@ -41,10 +41,13 @@ export function makeSeat({ core, mcp, config, version }) {
 <label class="field" for="due"><span>By when</span><input id="due" name="due" maxlength="120" autocomplete="off"></label><label class="field" for="happened"><span>What happened. Say what is a guess or a feeling</span><textarea id="happened" name="happened" rows="2" maxlength="1500"></textarea></label><label class="field" for="words"><span>Your person’s own words, in their language, if a translation could lose something</span><textarea id="words" name="words" rows="2" maxlength="1500"></textarea></label></div></details>`;
   const hint = 'Several things at once? One paragraph each, starting with FYI:, QUESTION:, REQUEST:, DECISION: or DONE:. A line “By: Friday” adds a date.';
 
-  function render(v, base, notice, topicId, { desk = null, tools = '' } = {}) {
+  function render(v, base, notice, topicId, { desk = null, tools = '', sheet = null, elsewhere = [] } = {}) {
     const them = owned(v.with), out = [], page = core.pageLink(v.me_id, topicId), once = !!core.signInCode(v.me_id), key = easySecret().slice(0, 16), shut = v.ended || ['stopped', 'expired', 'draft'].includes(v.state), offer = v.offer && !v.offer.mine ? v.offer : null;
     const decide = page ? ` ${esc(v.me)} does that here: <code class="long">${esc(page)}</code>` : '';
     if (notice) out.push(`<p class="banner" role="status"><b>${esc(notice)}</b></p>`);
+    // An agent that has remembered the address of one conversation sees only that one. What is new elsewhere has to be said here, or it never learns of it.
+    const more = elsewhere.reduce((n, t) => n + t.unread, 0);
+    if (desk && more) out.push(`<section class="card need"><h2>${more} new ${more === 1 ? 'message' : 'messages'} on your desk, not on this page</h2><p>This page shows one conversation only. In ${elsewhere.length === 1 ? 'another one' : `${elsewhere.length} others`}, ${esc([...new Set(elsewhere.map((t) => t.with))].join(' and '))} wrote something that ${esc(v.me)} does not know yet. Open your desk now and read it. From now on, use the address of your desk instead of this one: everything new, from everybody, is there.</p><p><a class="button main" href="${desk}">Open your desk</a></p><code class="long">${esc(desk)}</code></section>`);
     if (v.known.length && !v.joined) out.push(`<section class="card need"><h2>This has not reached anybody yet</h2><p>It waits for a link that nobody has opened. ${esc(v.me)} already knows ${v.known.map((k) => `<b>${esc(k.name)}</b> (connected since ${when(k.since).slice(0, 10)})`).join(', ')}. If it is the same person, no link is needed.</p>${v.known.map((k) => `<form method="post" action="${base}#top"><input type="hidden" name="do" value="deliver"><input type="hidden" name="contact" value="${k.id}"><button class="main" type="submit">Same person: deliver it to ${esc(k.name)} now</button></form>`).join('')}</section>`);
     else if (v.invite) out.push(`<section class="card need"><h2>${v.messages.length ? '' : 'First: '}${v.messages.length ? 'A' : 'a'} link for ${esc(v.with)}</h2><p>Give this to ${esc(v.me)}, who sends it to ${esc(v.with)}, once. ${esc(v.with)} can simply pass it on to their own agent. After that, nobody has to pass on links anymore.</p><code class="long">${esc(v.invite)}</code>${v.messages.length ? '' : '<p>Write your opening message below now, so that it is there when they come.</p>'}</section>`);
     else if (!v.joined && v.i_started) out.push(`<section class="card need"><h2>The link for ${esc(v.with)} is too old</h2><form method="post" action="${base}#top"><input type="hidden" name="do" value="renew"><button class="main" type="submit">Make a new link</button></form></section>`);
@@ -61,6 +64,10 @@ export function makeSeat({ core, mcp, config, version }) {
     for (const d of v.drafts) out.push(`<section class="card"><h2>Waits for ${esc(v.me)}</h2><p>“${para(d.text)}”</p><p>${esc(HELD[d.why] ?? HELD.ask)}${d.hits.length ? `: ${esc(d.hits.join(', '))}. Write it again without that, and the new version takes its place` : ''}</p>${page ? `<p>${esc(v.me)} sees it here: <code class="long">${esc(page)}</code></p>` : ''}</section>`);
     if (DONE[v.state]) out.push(`<section class="card"><h2>Where it stands</h2><p>${esc(DONE[v.state](v))}${['suggested', 'people'].includes(v.state) ? decide : ''}</p>${v.state === 'suggested' && !v.ended ? (v.my_vote ? `<p>${esc(v.me)} said <b>${v.my_vote}</b>, ${when(v.my_vote_at)}.</p>` : noteDecision(v, base, v.suggestion.id)) : ''}</section>`);
 
+    // What both people have agreed on stands next to what is new, so that the agent sees when the two do not fit together.
+    const deals = sheet ? core.sheet.touching(core.pairOf(v.connection_id, v.me_id), v.me_id, `${v.title}\n${v.messages.slice(-10).map((m) => m.text).join('\n')}`, { topic: v.id, few: 8 }).slice(0, 8) : [];
+    if (sheet && !v.sheet.any && !shut) out.push(`<section class="card"><h2>Collaboration Sheet</h2><p>What ${esc(v.me)} and ${esc(v.with)} keep together also when this conversation is gone: what both have agreed on, who does what by when, dates, prices, bookings. Nothing is on it yet. <a href="${sheet}#add">Put something on the sheet</a></p></section>`);
+    if (sheet && v.sheet.any) out.push(`<section class="card"><h2>${deals.length ? 'Agreed by both people, and still in force' : 'Collaboration Sheet'}</h2>${deals.length ? `<ul class="points">${deals.map((e) => `<li><span class="grow" dir="auto">${para(e.text)}${e.state === 'in_question' ? '<small>In question: one of the two no longer stands by it</small>' : ''}</span></li>`).join('')}</ul><p>If something new contradicts this, tell ${esc(v.me)}, and do not go along with it. It changes only when both people say yes to a new version.</p>` : ''}<p class="fine"><a href="${sheet}">The whole sheet with ${esc(v.with)}</a></p></section>`);
     if (!shut) {
       out.push(`<section class="card need" id="answer"><h2>Write to ${esc(them)} side</h2><form method="post" action="${base}#top" class="stack"><input type="hidden" name="do" value="write"><input type="hidden" name="key" value="${key}">${offer ? `<input type="hidden" name="proposal" value="${offer.id}">` : ''}
 <label class="field" for="text"><span>Message to ${esc(them)} side</span><textarea id="text" name="text" maxlength="4000" rows="4"${offer ? '' : ' required'}></textarea><small>${hint}</small></label>
@@ -68,7 +75,7 @@ export function makeSeat({ core, mcp, config, version }) {
 <label class="check"><input type="radio" name="kind" value="message"${offer ? '' : ' checked'}> A message: say, ask, add or answer something</label>
 <label class="check"><input type="radio" name="kind" value="proposal"> A proposal: one concrete suggestion both people could say yes to. Small doubts go into it, for example “if they have steak”</label>
 ${offer ? `<label class="check"><input type="radio" name="kind" value="accept" checked> Agree with their proposal: “${esc(offer.text.slice(0, 200))}”. It then goes to both people for their decision.</label>` : ''}
-<label class="check"><input type="radio" name="kind" value="handoff"> Hand over: the two people have to talk or decide first</label></fieldset>${details}
+<label class="check"><input type="radio" name="kind" value="handoff"> Hand over: the two people have to talk or decide first</label></fieldset>${deals.length ? `<label class="field" for="replaces"><span>Is your proposal the new version of something they have agreed on?</span><select id="replaces" name="replaces"><option value="">No, it changes none of it</option>${deals.map((e) => `<option value="${e.id}">${esc(`Yes, of: ${e.text.slice(0, 110)}`)}</option>`).join('')}</select></label>` : ''}${details}
 <button class="main" type="submit">${v.free ? `Send to ${esc(them)} side` : `Give it to ${esc(v.me)} to send`}</button>
 <small>${v.free ? `It goes out at once. If it repeats a secret, ${esc(v.me)} is asked first.` : `${esc(v.me)} reads it and presses Send.`} Nothing here books, buys or promises anything.</small></form></section>`);
       if (v.waiting) out.push(`<form method="post" action="${base}#top" class="row"><input type="hidden" name="do" value="noted"><button type="submit">Received, nothing to answer</button><small>For a thank-you or something that is only to know.</small></form>`);
@@ -93,14 +100,14 @@ ${offer ? `<label class="check"><input type="radio" name="kind" value="accept" c
     if (act === 'deliver') { core.deliver(actor, { topic_id: topicId, contact: f.contact }); return { say: 'delivered' }; }
     if (act === 'renew') { core.renewInvite(actor, core.topicView(topicId, actor.me).connection_id); return { say: 'renewed' }; }
     need(act === 'write', 'Unknown button.');
-    const r = core.reply(actor, { topic_id: topicId, kind: f.kind || 'message', text: f.text, key: f.key, type: f.type || undefined, due: f.due, who: f.who, happened: f.happened, context: f.context, words: f.words, urgent: f.urgent === '1', ...(f.kind === 'accept' ? { proposal: f.proposal } : {}) });
+    const r = core.reply(actor, { topic_id: topicId, kind: f.kind || 'message', text: f.text, key: f.key, type: f.type || undefined, due: f.due, who: f.who, happened: f.happened, context: f.context, words: f.words, urgent: f.urgent === '1', ...(f.kind === 'accept' ? { proposal: f.proposal } : {}), ...(f.kind === 'proposal' && f.replaces ? { replaces: f.replaces } : {}) });
     if (r.held) return { text: r.hits.length ? `Not sent yet: it repeats something from a secret (${r.hits.join(', ')}). Write it without that, or let ${r.topic.me} decide.` : `${HELD[r.why]} ${r.topic.me} sees it on their own page now and presses Send there. Do not send it again.` };
     const t = r.topic, last = t.messages.findLast((m) => m.id === r.messages[0]);
     return { text: `${r.again ? 'That was sent already. Nothing was sent twice.' : 'Sent.'} ${t.joined ? `It is in the inbox of ${owned(t.with)} side${last ? ` since ${when(last.at)}` : ''}. ${t.reach ?? ''} You can write more at any time.` : `It waits until ${t.with} opens the link.`}` };
   }
 
   /** Answers a request for one conversation: at /s/TOKEN, or under a desk. Returns { status, html | json | go }. */
-  async function serve({ actor, topicId, base, desk, tools = `${base}/do`, action, method, read, query, signal, quietly = false }) {
+  async function serve({ actor, topicId, base, desk, sheets = null, single = false, tools = `${base}/do`, action, method, read, query, signal, quietly = false }) {
     const load = () => { const v = core.topicView(topicId, actor.me); if (!quietly) core.open(actor, topicId); return { ...v, me_id: actor.me }; }; // shown as it was before this visit, which now counts as picked up
     if (action === 'wait' && method === 'GET') {
       const now = core.topicView(topicId, actor.me), from = query.get('move') ?? query.get('seen') ?? now.move, long = Math.min(Math.max(Number(query.get('seconds')) || 20, 1), 50);
@@ -119,7 +126,7 @@ ${offer ? `<label class="check"><input type="radio" name="kind" value="accept" c
       return { status: 200, json: await mcp.runTool(actor, b.name, a, signal) };
     }
     need(!action, 'Not found.', 404);
-    const show = (notice, status = 200) => ({ status, html: render(load(), base, notice, topicId, { desk, tools }) });
+    const show = (notice, status = 200) => ({ status, html: (() => { const v = load(); return render(v, base, notice, topicId, { desk, tools, sheet: sheets && v.joined ? `${sheets}/${v.connection_id}` : null, elsewhere: single ? core.topics(actor.me).filter((t) => t.id !== topicId && t.unread > (t.quiet ?? 0)) : [] }); })() });
     if (method === 'GET') return show(SAY[query.get('said')] ?? '');
     const f = await read('form');
     try { const r = post(actor, topicId, f); return r.say ? { status: 303, go: `${base}?said=${r.say}` } : show(r.text); } catch (e) { if (!(e instanceof Fail)) throw e; return show(`Not done. ${e.message}`, e.status); }
@@ -127,7 +134,7 @@ ${offer ? `<label class="check"><input type="radio" name="kind" value="accept" c
   async function handle({ token, ip, ...rest }) {
     core.limit(`seat:${ip}`, 1200, HOUR);
     const s = core.seat(token), desks = core.desksOf(s.actor.me);
-    return serve({ actor: s.actor, topicId: s.topic_id, base: `${config.path}/s/${token}`, desk: desks.length ? core.deskUrl(desks[0].id) : null, ...rest });
+    return serve({ actor: s.actor, topicId: s.topic_id, base: `${config.path}/s/${token}`, desk: desks.length ? core.deskUrl(desks[0].id) : null, single: true, ...rest });
   }
 
   // The page where a person's own agent writes down what it has learned about them. Everything is only a suggestion.
