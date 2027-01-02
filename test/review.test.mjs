@@ -8,7 +8,7 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const alive = async (w) => assert.equal((await w.raw('/healthz')).status, 200, 'the server is still there');
 const two = async (t, extra) => { const w = await world(extra); t.after(w.close); const maya = await w.person('Maya'), jules = await w.person('Jules'); return { w, maya, jules, c: await w.pair(maya, jules) }; };
 test('1: deleting a conversation while somebody waits', async (t) => {
-  const { w, maya, jules, c } = await two(t), v = await maya.ok('start', { connection_id: c, title: 'T', goal: 'g', first_message: 'hi' }), seat = strip((await maya.ok('seat', { topic_id: v.id })).link), move = (await maya.ok('topic', { topic_id: v.id })).move, wait = w.raw(`${seat}/wait?move=${move}&seconds=2`), a = await jules.agent(); await a.ok('acknowledge_messages', { cursor: (await a.ok('list_unread')).cursor }); const h = a.call('list_unread', { wait_seconds: 2 });
+  const { w, maya, jules, c } = await two(t), v = await maya.ok('start', { connection_id: c, title: 'T', goal: 'g', first_message: 'hi' }), seat = strip((await maya.ok('seat', { topic_id: v.id })).link), move = (await maya.ok('topic', { topic_id: v.id })).move, wait = w.raw(`${seat}/wait?move=${move}&seconds=30`), a = await jules.agent(); await a.ok('acknowledge_messages', { cursor: (await a.ok('list_unread')).cursor }); const h = a.call('list_unread', { wait_seconds: 2 });
   await pause(150); await maya.ok('delete-topic', { topic_id: v.id }); assert.equal((await wait).status, 404); await h; await alive(w);
   const x = await maya.ok('start', { connection_id: c, title: 'T', goal: 'g', first_message: 'hi' }), s2 = strip((await maya.ok('seat', { topic_id: x.id })).link), m2 = (await maya.ok('topic', { topic_id: x.id })).move, w2 = w.raw(`${s2}/wait?move=${m2}&seconds=1`); await pause(100); w.db.run('DELETE FROM topics WHERE id=?', x.id); assert.equal((await w2).status, 404, 'also when the time runs out'); await alive(w);
 });
@@ -20,7 +20,7 @@ test('2 and 5: live updates and waits', async (t) => {
   const streams = await Promise.all(Array.from({ length: 14 }, () => w.raw('/v1/events/stream', { headers: { authorization: `Bearer ${other.key}` } }))); assert.equal(streams.filter((r) => r.status === 429).length, 2); for (const r of streams) await r.body.cancel(); await pause(50); assert.equal(w.core.wokenBy(maya.id), null);
 });
 test('3: no text can keep the guard busy', () => {
-  for (const s of ['a', 'a1', 'A', '1 ', '1,', 'and ', 'one ', '.', '@', 'a@', 'www.', '(1', 'Ab-']) { const t0 = performance.now(); privateHits(s.repeat(1000).slice(0, 2000), Array.from({ length: 60 }, () => s.repeat(1000).slice(0, 1000)), []); const ms = performance.now() - t0; assert.ok(ms < 700, `"${s}" took ${ms.toFixed(0)} ms`); }
+  for (const s of ['a', 'a1', 'A', '1 ', '1,', 'and ', 'one ', '.', '@', 'a@', 'www.', '(1', 'Ab-']) { const t0 = process.cpuUsage(); privateHits(s.repeat(1000).slice(0, 2000), Array.from({ length: 60 }, () => s.repeat(1000).slice(0, 1000)), []); const used = process.cpuUsage(t0), ms = (used.user + used.system) / 1000; /* its own computing time: a busy computer is not its fault */ assert.ok(ms < 700, `"${s}" took ${ms.toFixed(0)} ms`); }
 });
 test('3b, 4: notes per topic and downloads are limited', async (t) => {
   const { w, maya, c } = await two(t), v = await maya.ok('start', { connection_id: c, title: 'T', goal: 'g' }); let last; for (let i = 0; i < 61; i += 1) last = await maya.do('note', { topic_id: v.id, text: `n${i}` }); assert.equal(last.status, 409);
