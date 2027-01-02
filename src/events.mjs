@@ -152,7 +152,7 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
     // The address has to prove that it wants our calls, once per person and address, and again after a week.
     const known = db.all('SELECT url, verified_at FROM subs WHERE person_id=? AND verified_at>?', me, t - 7 * DAY).find((x) => db.open(x.url) === url);
     if (!known) { core.limit(`verify:${new URL(url).host}`, 300, HOUR); await verify(row); }
-    return core.act(() => {
+    return core.act((tell) => {
       must(db.get('SELECT 1 AS x FROM agents WHERE id=? UNION SELECT 1 FROM doors WHERE id=?', actor.agent.id, actor.agent.id), FORBIDDEN, 'This agent was disconnected.');
       const last = inbox.last(me), was = db.get('SELECT * FROM subs WHERE id=?', sid), lapsed = was && was.until !== null && was.until <= t, asked = p.cursor === undefined || p.cursor === null ? null : Math.min(Number(p.cursor), last);
       const until = p.ttlMs === null ? null : t + Math.min(Math.max(p.ttlMs ?? 7 * DAY, 10 * MIN), 30 * DAY);
@@ -163,6 +163,7 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
         ON CONFLICT(id) DO UPDATE SET agent_id=excluded.agent_id, old_secret=CASE WHEN ? THEN subs.secret ELSE subs.old_secret END, old_until=CASE WHEN ? THEN ? ELSE subs.old_until END, secret=CASE WHEN ? THEN excluded.secret ELSE subs.secret END, until=excluded.until, done_no=excluded.done_no, active=1, tries=0, next_at=0, verified_at=MAX(subs.verified_at,excluded.verified_at)`,
       sid, me, actor.agent.id, type.name, words, row.url, row.secret, until, from, known ? known.verified_at : t, t, fresh && was ? 1 : 0, fresh && was ? 1 : 0, t + HOUR, fresh ? 1 : 0);
       if (!was) core.trace(me, actor, 'subscribed', { event: type.name, host: new URL(url).host });
+      tell(me, 'agents'); // the person's open page shows at once that their agent is told now
       setImmediate(() => kick(me));
       return { id: sid, refreshBefore: until === null ? null : new Date(until).toISOString(), cursor: String(from), truncated: cut,
         ...(was ? { deliveryStatus: { active: !!was.active && !was.failed_since, lastDeliveryAt: was.last_ok_at ? new Date(was.last_ok_at).toISOString() : null, lastError: was.failed_since ? was.last_error : null, ...(was.failed_since ? { failedSince: new Date(was.failed_since).toISOString() } : {}) } } : {}) };
@@ -170,8 +171,7 @@ export function makeEvents({ db, core, config, caller = makeCaller(config) }) {
   }
   function unsubscribe(actor, p) {
     const { id: sid } = parse(actor, p);
-    if (db.run('DELETE FROM subs WHERE id=? AND person_id=?', sid, actor.me).changes) core.trace(actor.me, actor, 'unsubscribed', { event: p.name });
-    return {};
+    return core.act((tell) => { if (db.run('DELETE FROM subs WHERE id=? AND person_id=?', sid, actor.me).changes) { core.trace(actor.me, actor, 'unsubscribed', { event: p.name }); tell(actor.me, 'agents'); } return {}; });
   }
   const METHODS = { 'events/list': () => ({ events: EVENTS }), 'events/subscribe': subscribe, 'events/unsubscribe': unsubscribe };
 

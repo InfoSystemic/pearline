@@ -109,8 +109,9 @@ summary { cursor: pointer; color: var(--leaf); font-weight: 550; font-size: 15.5
 .steps li::before { content: counter(s); width: 34px; height: 34px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; font-weight: 700; flex: none; }
 .steps li.ok { opacity: .65; }
 .steps small { display: block; }
+.stephead { display: flex; gap: 12px; align-items: center; justify-content: space-between; } .stephead h2 { margin: 0; min-width: 0; } .stephead .chip { flex: none; } .step > :last-child { margin-bottom: 0; }
 .command { display: flex; gap: 10px; align-items: start; background: var(--softer); border-radius: 14px; padding: 12px; }
-.command code { flex: 1; white-space: pre-wrap; padding: 6px 4px; }
+.command small { display: block; } .command code { flex: 1; white-space: pre-wrap; padding: 6px 4px; }
 .command button { min-height: 40px; padding: 8px 15px; font-size: 15px; background: var(--card); }
 code { font: 500 14.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .long { background: var(--softer); border-radius: 12px; padding: 12px 14px; display: block; user-select: all; }

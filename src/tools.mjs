@@ -1,6 +1,6 @@
 // What an agent can do in Pearline, defined once. The MCP server (ChatGPT, Hermes, Claude Code, Codex ...), the web API (/v1/...) and the private
 // pages all call these functions, with the same rules and the same data. Who somebody is comes from the request's own credentials, never from an argument.
-import { Fail, need } from './core.mjs';
+import { DAY, Fail, need } from './core.mjs';
 
 const iso = (t) => (t ? new Date(t).toISOString() : undefined);
 const tidy = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
@@ -120,10 +120,11 @@ export function makeTools({ core, db, config }) {
     const last = page.at(-1)?.no ?? cursor ?? 0;
     return { conversations, other_news: news, cursor: last, more: rows.length > page.length };
   }
-  // What was received and is not settled yet: messages without an answer, and requests and decisions that are still open.
+  // What was received and is not settled yet: requests, questions and decisions that are still open, proposals, and plain messages without an answer. Those only
+  // for two days: an agent that has confirmed one and never answered had nothing to say.
   function openItems(me, received = 'e.ack_at IS NOT NULL') {
     return db.all(`SELECT m.* FROM messages m JOIN topics t ON t.id=m.topic_id JOIN pairs p ON p.id=t.pair_id JOIN events e ON e.message_id=m.id AND e.person_id=? WHERE p.state='open' AND t.state IN ('talking','people','suggested','decided') AND m.state='sent' AND m.fixed_by IS NULL AND ${received}
-      AND (m.point='open' OR (m.type IS NULL AND m.kind IN ('message','proposal','handoff') AND e.done_at IS NULL)) ORDER BY m.sent_at LIMIT 60`, me)
+      AND (m.point='open' OR (m.type IS NULL AND e.done_at IS NULL AND (m.kind IN ('proposal','handoff') OR (m.kind='message' AND COALESCE(e.ack_at,e.at)>?)))) ORDER BY m.sent_at LIMIT 60`, me, core.now() - 2 * DAY)
       .map((m) => { const t = core.topicView(m.topic_id, me); return { conversation_id: t.id, topic: t.title, contact_id: t.connection_id, contact_name: t.with, ...messageOut(core.messageView(m, me)) }; });
   }
   function decisions(me) {

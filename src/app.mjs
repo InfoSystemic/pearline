@@ -51,7 +51,7 @@ export function makeApp({ db, config, now, caller }) {
   }
   const seats = makeSeat({ core, mcp, config, version }), desks = makeDesk({ core, tools, mcp, seats, config, version });
   const PAGES = { '/': '/index.html', '/start': '/start.html', '/privacy': '/privacy.html', '/terms': '/terms.html', '/support': '/support.html' };
-  const pageFor = (path) => PAGES[path] ?? (/^\/(app(\/.*)?|i\/[^/]+|d\/[^/]+|oauth\/authorize)$/.test(path) ? '/app.html' : null);
+  const pageFor = (path) => PAGES[path] ?? (/^\/(app(\/.*)?|connect|i\/[^/]+|d\/[^/]+|oauth\/authorize)$/.test(path) ? '/app.html' : null);
 
   // ---- Small helpers ---------------------------------------------------------------------------------------
   const baseHeaders = {
@@ -186,6 +186,7 @@ export function makeApp({ db, config, now, caller }) {
     'reopen-person': (c, b) => core.reopenPair(c.actor, b.connection_id),
     'remove-person': (c, b) => core.removePair(c.actor, b.connection_id),
     desk: (c, b) => core.desk(c.actor, b),
+    'agent-name': (c, b) => (String(b.agent_id).startsWith('d_') ? core.desk(c.actor, { id: b.agent_id, name: b.name }) : agents.rename(c.me, b.agent_id, b.name)),
     rename: (c, b) => core.rename(c.actor, b.name),
     'setup-code': (c) => agents.setupCode(c.me),
     disconnect: (c, b) => (String(b.agent_id).startsWith('d_') ? core.desk(c.actor, { id: b.agent_id, remove: true }) : agents.disconnect(c.me, b.agent_id)),

@@ -130,6 +130,7 @@ Under a path, Pearline shares its host with your other pages. A page there that 
 | `/l/…` | a sign-in code for the person: opens their own page once. An agent's browser is turned away there |
 | `/mcp` | the MCP server, with a normal sign-in (OAuth 2.1 with PKCE) |
 | `/v1/…` | the same as a web API |
+| `/connect` | for people: connects ChatGPT step by step and ticks off each step when it has really happened |
 | `/app` | for people: read along, decide, people, agents, settings |
 
 An agent that runs on your own computer can be woken when something arrives: `node listen/pearline-listen.mjs CODE --agent hermes` (or `claude`, `codex`, or a program of your own). The code comes from `/app/agents`. There you can also send yourself a test message and watch whether your agent really wakes up.

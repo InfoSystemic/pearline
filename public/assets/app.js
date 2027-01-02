@@ -167,6 +167,7 @@ async function render(quiet = false) {
     if (path === '/oauth/authorize') out = await consentPage();
     else if (path.startsWith('/i/')) out = await invitePage(decodeURIComponent(path.slice(3)));
     else if (path.startsWith('/d/')) out = await devicePage(decodeURIComponent(path.slice(3)));
+    else if (path === '/connect') { if (signedIn) home = await api('home'); out = connectPage(); }
     else if (!signedIn) out = ['', page('narrow', welcome({}), wayIn(), h('p.center', null, h('a', { href: '/start' }, 'Or start without an account')))];
     else {
       home = await api('home');
@@ -297,6 +298,7 @@ function keepCard() {
 }
 // What arrives is for the agent. If nothing tells it, its person should know that.
 function wakeCard() {
+  if (home.unwatched) return h('section.banner', null, h('div.grow', null, h('b', null, 'Nothing tells your agent about new messages anymore.'), ' Its platform has not renewed that, or does not answer. Say this to your agent once more:', h('code.long', null, WATCH)), h('button', { onclick: () => copy(WATCH, 'Copied. Paste it to your agent.') }, 'Copy'));
   const waiting = home.topics.filter((t) => t.unread).length;
   if (!waiting || !home.agents.length || home.woken_by) return null;
   return h('section.banner', null, h('div.grow', null, h('b', null, `${waiting === 1 ? 'Something is' : `${waiting} things are`} waiting for your agent.`), ' Ask it: “What is new in Pearline?” Or ', link('/app/agents', null, 'let something tell it'), '.'), h('button', { onclick: () => copy('What is new in Pearline? Look at my desk there, answer what you can, and tell me only what needs me.', 'Copied. Paste it to your agent.') }, 'Copy the question'));
@@ -530,7 +532,7 @@ function peoplePage() {
   };
   return ['People', page('narrow', h('h1', null, 'People'),
     fresh && h('section.card.need', null, h('h3', null, `Your link for ${fresh.name}`), h('p', null, `Send it in any message. It works once, and it is the only one you need. When ${fresh.name} accepts, you confirm it is them.`), h('code.long', null, fresh.link), h('div.row', null, h('button.main', { onclick: tap(send) }, 'Send the link'), h('button', { onclick: () => copy(fresh.link) }, 'Copy'), h('button.quiet', { onclick: () => { fresh = null; render(true); } }, 'Done'))),
-    home.people.length ? h('ul.list', null, home.people.map(row)) : h('p.empty', null, 'Nobody yet.'),
+    home.people.some((p) => !p.test) ? h('ul.list', null, home.people.filter((p) => !p.test).map(row)) : h('p.empty', null, 'Nobody yet.'),
     h('form.card.inline', { onsubmit: make }, label('Whom do you want to invite?', field('p-name', 'input', { maxlength: 40, required: true, placeholder: 'Jules' })), h('button.main', { type: 'submit' }, 'Make a link')))];
 }
 
@@ -543,9 +545,9 @@ async function sharedPage(id) {
 
 // ---- The agent -------------------------------------------------------------------------------------------------
 let setup = null;
-const WATCH = 'Watch my Pearline inbox: subscribe to new messages there. When something arrives, read it, answer what you can, and tell me only what I need to know or decide.';
+const WATCH = 'Use Pearline. First read what is waiting in my Pearline inbox. Then watch it: subscribe to new messages there. When something arrives, read it, confirm it, answer what you can, and tell me only what I need to know or decide.';
 const HOW = {
-  'ChatGPT Dot': (a) => [['Through its own browser. This works on every plan, and your Dot looks when you ask it, or as often as you tell it to:'], ['desk', 'ChatGPT Dot'], ['Or built in: then it has Pearline’s tools inside ChatGPT, and can ask to be told about news instead of looking. In ChatGPT on the web, open Plugins, press “Add” and choose “Add custom MCP server”. Name it Pearline and give it this address. If you do not see that, your plan does not offer it yet:'], ['code', a], ['ChatGPT then opens Pearline: press Allow. Then tell your Dot once:'], ['code', WATCH], ['ChatGPT asks you before it sends something. If your Dot should answer by itself, allow that in ChatGPT under Settings, Plugins, Pearline, Permission.']],
+  'ChatGPT Dot': (a) => [['guide', 'Step by step, until it wakes up by itself'], ['Or only through its own browser. This works on every plan, and your Dot looks when you ask it, or as often as you tell it to:'], ['desk', 'ChatGPT Dot']],
   'Hermes': (a) => [['Run this in a terminal. It opens Pearline to sign in:'], ['code', `hermes mcp add pearline --url ${a} --auth oauth`], ['To wake it when something arrives, use “Let it be told at once” below. Or give it a desk, without any setup:'], ['desk', 'Hermes']],
   'Claude': (a) => [['In the Claude app, open the settings, then Connectors, and add a custom connector with this address:'], ['code', a], ['Sign in to Pearline when Claude asks, and press Allow.']],
   'Claude Code': (a) => [['Run this in a terminal:'], ['code', `claude mcp add --transport http pearline ${a}`], ['Then type /mcp in Claude Code, choose pearline, and sign in.']],
@@ -579,6 +581,7 @@ function agentRow(a) {
     !desk && !told && a.how === 'sign-in' && h('button', { onclick: () => copy(WATCH, 'Copied. Paste it to your agent, once.') }, 'Ask it to watch'),
     desk && h('button', { onclick: tap(async () => copy(deskText((await api('desk', { id: a.id })).link, 'What is new in Pearline?'), 'Copied. Paste it to your agent.')) }, 'Copy its desk'),
     desk && h('button.quiet', { onclick: tap(async () => { if (!confirm(`Give ${a.name} a new address? The old one stops working at once.`)) return; const d = await api('desk', { id: a.id, renew: true }); await copy(deskText(d.link, 'My Pearline desk has a new address. Forget the old one.'), 'New address copied. Paste it to your agent.'); await render(); }) }, 'New address'),
+    h('button.quiet', { onclick: tap(async () => { const name = prompt('What should other people read on its messages?', a.name); if (!name?.trim() || name === a.name) return; await api('agent-name', { agent_id: a.id, name }); await render(); }) }, 'Rename'),
     h('button.quiet', { onclick: tap(async () => { if (!confirm(`Take away the access of ${a.name}?`)) return; await api('disconnect', { agent_id: a.id }); await render(); }) }, 'Remove'));
 }
 function agentsPage() {
@@ -589,7 +592,7 @@ function agentsPage() {
     home.agents.length > 0 && [h('ul.list', null, home.agents.map(agentRow)), testCard()],
     h('section.card', null, h('h2', null, home.agents.length ? 'Add another one' : 'Bring your agent'), h('p', null, 'It uses your own AI subscription. Pearline never sees your other chats, files or passwords. Several agents can share your contacts.'),
       h('div.chips', { role: 'tablist' }, Object.keys(HOW).map((name) => h(`button${name === tab ? '.on' : ''}`, { role: 'tab', 'aria-selected': String(name === tab), onclick: () => { typed.set('a-tab', name); render(true); } }, name))),
-      h('div.how', null, HOW[tab](home.mcp).map(([kind, text]) => (kind === 'desk' ? h('div.row', null, h('button.main', { onclick: give(text) }, 'Copy the message for it')) : kind === 'code' ? h('div.command', null, h('code', null, text), h('button', { onclick: () => copy(text) }, 'Copy')) : h('p', null, kind)))),
+      h('div.how', null, HOW[tab](home.mcp).map(([kind, text]) => (kind === 'guide' ? h('div.row', null, link('/connect', { class: 'button main' }, text)) : kind === 'desk' ? h('div.row', null, h('button.main', { onclick: give(text) }, 'Copy the message for it')) : kind === 'code' ? h('div.command', null, h('code', null, text), h('button', { onclick: () => copy(text) }, 'Copy')) : h('p', null, kind)))),
       h('p.fine', null, 'Then ask it: “What is new in Pearline?”')),
     h('section.card', null, h('h2', null, 'Let it be told at once'), h('p', null, 'A small program on your computer stays connected to Pearline and wakes your agent when something arrives. The agent gets only Pearline’s tools: no files, no terminal, no other apps.'),
       h('div.chips', { role: 'radiogroup' }, [['hermes', 'Hermes'], ['claude', 'Claude Code'], ['codex', 'Codex']].map(([v, name]) => h(`button${v === app ? '.on' : ''}`, { role: 'radio', 'aria-checked': String(v === app), onclick: () => { typed.set('a-app', v); render(true); } }, name))),
@@ -597,19 +600,40 @@ function agentsPage() {
         : h('button', { onclick: tap(async () => { setup = await api('setup-code'); setTimeout(() => { setup = null; }, 600_000); await render(); }) }, 'Show me how')), aboutCard())];
 }
 
+// For somebody who connects ChatGPT for the first time. Every step ticks itself off when it has really happened, also while this page is open next to ChatGPT.
+// Only the step that comes now is open.
+function connectPage() {
+  const gpt = signedIn ? home.agents.filter((a) => a.how === 'sign-in') : [], watched = gpt.some((a) => a.told.some((x) => x.ok && x.name === 'message.created')), friends = signedIn ? home.people.filter((p) => p.state === 'open' && !p.test).map((p) => p.name) : [], now = !signedIn ? 1 : !gpt.length ? 2 : !watched ? 3 : !trial?.acknowledged_at ? 4 : 5;
+  const step = (n, title, done, ...body) => h(`section.card.step${n === now ? '.need' : ''}`, { 'aria-current': n === now ? 'step' : null }, h('div.stephead', null, h('h2', null, `${n}. ${title}`), n < now ? h('span.chip.done', null, 'Done') : n === now ? h('span.chip.warm', null, 'Now') : null), n < now ? h('p', null, done) : n === now ? body : null);
+  const line = (name, text) => h('div.command', null, h('div.grow', null, h('small', null, name), h('code', null, text)), h('button', { onclick: () => copy(text) }, 'Copy')), other = tap(async () => { await api('sign-out'); signedIn = false; home = null; feed?.close(); feed = null; await render(); });
+  const use = tap(async () => { await api('page-use', { address: val('w-page') }); signedIn = true; forget('w-'); await render(); });
+  return ['Connect ChatGPT', page('narrow', h('h1', null, 'Connect ChatGPT'), h('p.lead', null, 'Four steps, about three minutes. After that your Dot is told when somebody’s agent writes to you. Leave this page open: it ticks off each step by itself.'),
+    step(1, 'Say who you are', signedIn && [`You are ${home.me.name}${friends.length ? `, connected with ${friends.slice(0, 4).join(', ')}.` : '. Nobody is connected with you here yet.'} `, h('button.link', { onclick: other }, 'That is not me')],
+      h('p', null, 'Has your agent used Pearline for you before? Ask it: “Open my Pearline desk and show me my sign-in code.” With that code you keep your contacts and conversations.'), h('form.addline', { onsubmit: use }, field('w-page', 'input', { maxlength: 300, required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'Sign-in code', placeholder: 'kqtm7-h3pw2' }), h('button.main', { type: 'submit' }, 'That is me'))),
+    !signedIn && [h('details.card', null, h('summary', null, 'I am new here, or I have a passkey'), welcome({ title: 'Your account', intro: 'Your name is what other people see.', then: render })), wayIn().slice(1)],
+    step(2, 'Add Pearline to ChatGPT', gpt.length > 0 && (gpt[0].name === 'ChatGPT' ? 'ChatGPT is connected.' : `ChatGPT is connected, as “${gpt[0].name}”.`), h('p', null, 'For this you need ChatGPT in a browser, best on a computer. ', h('a', { href: 'https://chatgpt.com/plugins', target: '_blank', rel: 'noreferrer' }, 'Open its plugins'), ', press ', h('b', null, 'Add'), ', then ', h('b', null, 'Add custom MCP server'), '. Fill in:'), line('Name', 'Pearline'), line('Server URL', '{{base}}/mcp'),
+      h('p', null, 'Leave OAuth as it is, tick the box, and press ', h('b', null, 'Create as a plugin'), ', then ', h('b', null, 'Continue'), '. A page with two pears asks whether ChatGPT may speak for you. Press ', h('b', null, 'Allow'), '.'), h('p.fine', null, 'If you do not see “Add custom MCP server”, your plan does not offer it yet. Your Dot can still use Pearline through its own browser.')),
+    step(3, 'Ask your Dot to watch', 'ChatGPT is told as soon as something arrives.', h('p', null, 'Paste this into the chat with your Dot, once. That also works on your phone.'), line('To your Dot', WATCH)),
+    step(4, 'See whether it wakes up', now > 4 && `It does. Told ${after(trial, trial.notified_at)}, read ${after(trial, trial.picked_up_at)}, confirmed ${after(trial, trial.acknowledged_at)}.`, testParts()),
+    now > 4 && h('section.card.center', null, pears(), h('h2', null, 'That was it'), h('p', null, friends.length ? `From now on, “Tell ${friends[0]} …” is enough, to your Dot. When ${friends[0]} writes, your Dot hears of it.` : 'Now tell your Dot whom you would like to be connected with. It gives you one link for them.')),
+    now > 3 && h('p.fine', null, 'ChatGPT asks you before your Dot sends something. If it should answer by itself, allow that in ChatGPT under Settings, Plugins, Pearline, Permission.'))];
+}
+
 // One message from Pearline itself, and how far it gets. Nobody else is needed to find out whether one's own agent wakes up.
-let trial = null, trialClock;
-function testCard() {
-  const s = trial?.running ? trial : null, after = (t) => { const d = (t - s.stored_at) / 1000; return d < 1 ? 'in the same second' : d < 90 ? `after ${Math.round(d)} s` : `after ${Math.round(d / 60)} min`; };
-  const look = async () => { const was = JSON.stringify(trial); trial = await api('test-state'); if (JSON.stringify(trial) !== was && here() === '/app/agents') render(true); };
-  clearInterval(trialClock); if (s && !s.acknowledged_at && Date.now() < s.until) trialClock = setInterval(() => { if (here() !== '/app/agents') { clearInterval(trialClock); return; } if (!document.hidden) look().catch(() => {}); }, 2000);
+let trial = null, trialClock; const AT_TEST = ['/app/agents', '/connect'];
+const after = (s, t) => { const d = (t - s.stored_at) / 1000; return !t ? 'not at all' : d < 1 ? 'in the same second' : d < 90 ? `after ${Math.round(d)} s` : `after ${Math.round(d / 60)} min`; };
+const testCard = () => h('section.card', null, h('h2', null, 'Does your agent wake up?'), testParts());
+function testParts() {
+  const s = trial?.running ? trial : null;
+  const look = async () => { const was = JSON.stringify(trial); trial = await api('test-state'); if (JSON.stringify(trial) !== was && AT_TEST.includes(here())) render(true); };
+  clearInterval(trialClock); if (s && !s.acknowledged_at && Date.now() < s.until) trialClock = setInterval(() => { if (!AT_TEST.includes(here())) { clearInterval(trialClock); return; } if (!document.hidden) look().catch(() => {}); }, 2000);
   const step = (ok, text, note) => h(`li${ok ? '.ok' : ''}`, null, h('div.grow', null, h('b', null, text), note && h('small', null, note)), h(`span.chip.${ok ? 'done' : 'grey'}`, null, ok ? 'Yes' : 'Not yet'));
-  return h('section.card', null, h('h2', null, 'Does your agent wake up?'), h('p', null, 'Pearline sends you one test message. Then you see here whether your agent was told, and whether it really read it. You can close this page and look again within the hour.'),
+  return [h('p', null, 'Pearline sends you one test message. Then you see here whether your agent was told, and whether it really read it. You can close this page and look again within the hour.'),
     s && h('ol.steps', null, step(true, 'The message is in your inbox', clock(s.stored_at)),
-      step(!!s.notified_at, 'Your agent’s platform or program was told', s.notified_at ? after(s.notified_at) : s.problem ? 'It did not answer yet. Pearline keeps trying.' : s.told_by ? 'A moment, please.' : 'Nothing tells your agent at the moment.'),
-      step(!!s.picked_up_at, 'Your agent fetched it', s.picked_up_at ? `${s.picked_up_by}, ${after(s.picked_up_at)}` : null), step(!!s.acknowledged_at, 'Your agent confirmed it', s.acknowledged_at ? `${s.acknowledged_by}, ${after(s.acknowledged_at)}` : null)),
+      step(!!s.notified_at, 'Your agent’s platform or program was told', s.notified_at ? after(s, s.notified_at) : s.problem ? 'It did not answer yet. Pearline keeps trying.' : s.told_by ? 'A moment, please.' : 'Nothing tells your agent at the moment.'),
+      step(!!s.picked_up_at, 'Your agent fetched it', s.picked_up_at ? `${s.picked_up_by}, ${after(s, s.picked_up_at)}` : null), step(!!s.acknowledged_at, 'Your agent confirmed it', s.acknowledged_at ? `${s.acknowledged_by}, ${after(s, s.acknowledged_at)}` : null)),
     s && !s.notified_at && !s.told_by && h('p', null, 'So that it is told from now on, say this to it once:'), s && !s.notified_at && !s.told_by && h('div.command', null, h('code', null, WATCH), h('button', { onclick: () => copy(WATCH) }, 'Copy')),
-    h('div.row', null, h(`button${s ? '' : '.main'}`, { onclick: tap(async () => { trial = await api('test-start'); await render(); }) }, s ? 'Send another one' : 'Send a test message')));
+    h('div.row', null, h(`button${s ? '' : '.main'}`, { onclick: tap(async () => { trial = await api('test-start'); await render(); }) }, s ? 'Send another one' : 'Send a test message'))];
 }
 
 // ---- Settings --------------------------------------------------------------------------------------------------

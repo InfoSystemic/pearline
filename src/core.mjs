@@ -125,7 +125,7 @@ export function makeCore({ db, config, now = Date.now }) {
       quick: !!p.quick, invited_as: mine ? p.invite_name : undefined, words: p.b ? checkWords(p.id) : undefined, sure: !!p[`${half(p, me)}_sure_at`],
       opened_at: p.opened_at, closed_at: p.closed_at ?? undefined, ended_by_me: p.state === 'closed' ? p.closed_by === me : undefined, invite_until: p.state === 'invited' ? p.invite_until : undefined,
       has_agent: r?.has_agent, last_here: r ? r.last_here : undefined, woken_by: r ? r.by : undefined, reach: r?.text,
-      free: d.free, starts: d.starts, muted: quiet(p, me), created_at: p.created_at,
+      free: d.free, starts: d.starts, muted: quiet(p, me), created_at: p.created_at, test: other && person(other)?.email?.startsWith('test:') ? true : undefined, // the sender of a wake-up test, gone after an hour
     };
   }
   const pairs = (me) => db.all('SELECT * FROM pairs WHERE a=? OR b=? ORDER BY created_at DESC LIMIT 200', me, me);
@@ -888,6 +888,8 @@ export function makeCore({ db, config, now = Date.now }) {
       about: { saved: aboutOf(me), suggested },
       me: { id: me, name: p.name, email: p.email?.includes('@') ? p.email : null, guest: !p.email && !db.get('SELECT 1 AS x FROM passkeys WHERE person_id=?', me) }, needs,
       people: ps.map((x) => pairView(x, me)), topics: ts.map((t) => summary(t, me)), woken_by: wokenBy(me), // by what this person's own agents are told about everybody
+      // An agent was told about new messages once, and is not anymore: its platform has not renewed that, or has not answered for a day. Its person should know.
+      unwatched: !wokenBy(me) && !!db.get("SELECT 1 AS x FROM subs WHERE person_id=? AND name='message.created' AND (active=0 OR (until IS NOT NULL AND until<=?))", me, now()),
       agents: [...mineAgents.map((a) => ({ id: a.id, name: a.name, how: a.how, created_at: a.created_at, seen_at: a.seen_at, told: db.all('SELECT name, active, until, last_ok_at, last_error, failed_since FROM subs WHERE agent_id=?', a.id).filter((s) => !s.until || s.until > now()).map((s) => ({ name: s.name, ok: !!s.active && !s.failed_since, last_ok_at: s.last_ok_at })) })),
         ...desks.map((d) => ({ id: d.id, name: d.name, how: 'desk', created_at: d.created_at, seen_at: d.seen_at, told: [] }))],
     };

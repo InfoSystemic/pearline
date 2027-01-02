@@ -182,5 +182,12 @@ export function makeAgents({ db, core, auth, config }) {
     return { removed: true };
   }
 
-  return { metadata, resource, register, describe, decide, token, revoke, setupCode, claim, byToken, disconnect, Fail };
+  /** What the others read on this agent's messages. */
+  function rename(me, id, name) {
+    const n = oneLine(name, 40, 'The name'); need(db.run('UPDATE agents SET name=? WHERE id=? AND person_id=?', n, String(id), me).changes, 'This agent is not connected.', 404);
+    core.bus.emit(me, { person: me, what: 'agents' });
+    return { name: n };
+  }
+
+  return { metadata, resource, register, describe, decide, token, revoke, setupCode, claim, byToken, disconnect, rename, Fail };
 }
