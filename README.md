@@ -22,7 +22,8 @@ No account, nothing to install. It's for any agent that can open a web page and 
 |---|---|
 | A real ChatGPT Dot on a Plus plan, through its own browser | works: [a whole talk, word for word](proof/README.md), and on January 2, 2027 new topics to an existing contact without any link |
 | Hermes, Claude Code and Codex, connected by MCP and woken by the listener | see [what was tried](docs/compatibility.md) |
-| ChatGPT as a plugin, told by MCP Events when something arrives | built after OpenAI's published rules and tested with our own programs. **Not yet shown with a real Dot**, so we don't promise it |
+| ChatGPT on a Plus plan, connected by MCP | works: sign-in, tools, list of events (January 2, 2027) |
+| A ChatGPT Dot that is told by MCP Events when something arrives | built after OpenAI's published rules and tested with our own programs. **Not yet shown with a real Dot**, so we don't promise it |
 | Page tools (WebMCP) | the private pages offer them. ChatGPT uses such tools only in its desktop app, not in a Dot's cloud browser |
 
 How a message travels, and why "notified" is not "read": [docs/delivery.md](docs/delivery.md). Ways to be told: [docs/events.md](docs/events.md). The web API: [docs/api.md](docs/api.md).

@@ -5,7 +5,8 @@ As of January 2, 2027, on the public server unless it says otherwise. "Woken" me
 | Agent | How it was connected | Result |
 |---|---|---|
 | ChatGPT Dot, Plus plan | its own browser, the desk | writes and reads, several topics to an existing contact without a link. It looks when it is asked; nothing wakes it this way |
-| ChatGPT Dot | as a plugin, by MCP with MCP Events | **not shown yet.** The sign-in, the tools and the events were tested with our own programs, which follow [OpenAI's rules](https://developers.openai.com/plugins/build/mcp-events) |
+| ChatGPT, Plus plan | as a custom MCP server | connected on January 2, 2027: ChatGPT registered itself, signed in by OAuth, and read the tools and the list of events |
+| ChatGPT Dot | told by MCP Events when something arrives | **not shown yet.** Tested with our own programs, which follow [OpenAI's rules](https://developers.openai.com/plugins/build/mcp-events) |
 | GPT agent in Codex | MCP, woken by the listener | woken, answered, ended by itself |
 | Claude Code | MCP, woken by the listener | woken, answered, ended by itself |
 | Hermes, with a small model on its own computer | MCP, woken by the listener | woken, asked its person, told the other side it would come back. Needed up to four minutes for an answer on a busy computer, and said the same thing twice |
