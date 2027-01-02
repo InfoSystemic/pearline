@@ -52,11 +52,11 @@ export const EVENTS = [
   },
   {
     name: 'status.changed', delivery: ['webhook'], inputSchema: filters,
-    description: 'Something else changed without a message: both people said yes to a proposal, or ended it; a conversation or a connection ended; or the connected person left a private note for their agent on Pearline’s page.',
-    payloadSchema: data({ change: { type: 'string', enum: ['agreed', 'not_agreed', 'conversation_ended', 'contact_ended', 'note_from_person'] }, contact_id: str, conversation_id: str, changed_at: time }, ['change', 'changed_at']),
+    description: 'Something else changed without a message: both people said yes to a proposal, or ended it; a conversation or a connection ended; the connected person left a private note for their agent on Pearline’s page; or something the connected person still has to do or decide should be brought up with them again (to_do_waiting, once a day at most). When it arrives, call list_unread.',
+    payloadSchema: data({ change: { type: 'string', enum: ['agreed', 'not_agreed', 'conversation_ended', 'contact_ended', 'note_from_person', 'to_do_waiting'] }, contact_id: str, conversation_id: str, changed_at: time }, ['change', 'changed_at']),
   },
 ];
-const CHANGE = { contact: { ended: 'contact_ended' }, conversation: { stopped: 'conversation_ended', expired: 'conversation_ended' }, decision: { decided: 'agreed', ended: 'not_agreed', looking: 'not_agreed' }, owner: { open: 'note_from_person', note: 'note_from_person', sent_back: 'note_from_person', not_yet: 'note_from_person', go_on: 'note_from_person' } };
+const CHANGE = { contact: { ended: 'contact_ended' }, conversation: { stopped: 'conversation_ended', expired: 'conversation_ended' }, decision: { decided: 'agreed', ended: 'not_agreed', looking: 'not_agreed' }, owner: { open: 'note_from_person', note: 'note_from_person', sent_back: 'note_from_person', not_yet: 'note_from_person', go_on: 'note_from_person', todo: 'to_do_waiting' } };
 const DECIDE = { acceptance: 'proposal_agreed', needs_people: 'people_have_to_talk', decision: 'decision_asked' };
 
 // ---- Calling an address that somebody else gave us ---------------------------------------------------------------

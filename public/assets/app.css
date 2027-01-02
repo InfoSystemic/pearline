@@ -189,3 +189,6 @@ details > .stack { padding-top: 10px; } .talk > li > small:first-child { display
 .deal { border-left: 5px solid var(--pear); display: grid; gap: 10px; } .deal .big { border: 0; background: none; padding: 0; margin: 0; white-space: pre-wrap; } .whose { margin: 0 0 -12px; font-size: 16px; color: var(--muted); } .card > .chips:first-child { margin-top: 0; }
 h1, h2, h3, blockquote.big { font-variant-numeric: lining-nums; }
 .tongue { text-align: right; margin: 0 0 -18px; } :lang(th) h1, :lang(th) h2, :lang(th) h3 { font-family: Inter, 'Noto Sans Thai', Sarabun, Thonburi, 'Leelawadee UI', sans-serif; line-height: 1.5; } :lang(th) p, :lang(th) li, :lang(th) b { line-height: 1.75; }
+.question { border-left: 5px solid var(--warm-line); display: grid; gap: 10px; } .question h3 { margin: 0; } .views { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; background: var(--softer); border-radius: 14px; padding: 12px 15px; } .views dt { font-weight: 600; } .views dd { margin: 0; overflow-wrap: anywhere; } .views .none { color: var(--muted); }
+.waiting h3 { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; } .waiting .points a, .waiting .points b { font-weight: 600; } .waiting .two { gap: 20px; }
+.lead.left { margin-left: 0; margin-right: 0; max-width: none; text-align: left; }

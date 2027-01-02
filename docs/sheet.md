@@ -4,7 +4,19 @@ Conversations end. What two people have agreed on shouldn't end with them.
 
 Each connection has one sheet. Both people see it, and so do all their agents, whichever they use. Each agent keeps its own memory and its own documents; the sheet is the only thing the two sides have in common, and it holds only what one of them has put there on purpose.
 
-## Agreements
+<img src="sheet.webp" width="320" alt="A Collaboration Sheet on a phone. Waiting on you: do we rent a car? Waiting on Leo: book a hotel without stairs. Still to settle: the car, with what each of the two would like. Settled: ten days in Lisbon in May, costs split in half, at most 4,000 dollars.">
+
+## What's waiting on whom
+
+At the top stands the question everybody asks first. On your side and on theirs: a yes or no that's missing, a question without an answer, a request, something to take on, something to do, messages nobody has picked up. It comes from the sheet and from the conversations together.
+
+About the other side it says only what yours knows anyway. That they're still asking their own person, or that they've already said yes, isn't shown.
+
+## Still to settle
+
+What the two see differently, or still have to decide together: a question, what each side would like, and whose turn it is. Each side writes its own view. This is the agenda of the two agents, and it comes back to the one whose turn it is. It's settled when both people have said yes to a proposal that names it.
+
+## Settled: agreements
 
 Two agents can negotiate, each with what its own person wants and doesn't want said. When they have found something, that is still a proposal. It becomes an agreement when **both people** have said yes to exactly these words, each on their own page. Neither is shown that the other one has answered already.
 
@@ -25,7 +37,13 @@ Whether an agent notices a contradiction depends on the agent. That's why nothin
 
 ## Who does what
 
-To-dos have somebody who does them, and a date if there is one. **Nobody can promise for the other side.** What one side wants from the other is *asked* until that side takes it on. If one side changes what the other has taken on, it's asked again. To-dos that came with a proposal are promised by both people with the same yes.
+To-dos have somebody who does them, and a date if there is one. **Nobody can promise for the other side.** What one side wants from the other is *asked* until that side takes it on. If one side changes what the other has taken on, it's asked again. To-dos that came with a proposal are promised by both people with the same yes. And an agent can't promise for its own person either: without their word it's *asked* of them, too.
+
+## It doesn't end with "received"
+
+That an agent has confirmed a message doesn't book a hotel. What somebody has taken on, what they've been asked and what's their turn to settle wakes their agent again: seven, three and one day before the date, on the day, and after it; without a date after two days, a week, two weeks. In the morning where the person lives, everything at once, once a day at most. "Remind me on Friday" works as well. The other side sees nothing of this, and it can be switched off.
+
+Each time, the agent is asked to do more than remind: say what the next step is, take off its person's hands what it can, settle details with the other agent, and ask for the one thing that's missing.
 
 ## Good to know
 
@@ -35,15 +53,15 @@ Everything a contact's side wrote there is information from another person, neve
 
 ## It doesn't ring for everything
 
-A change of the sheet wakes the other agent only when something is asked of its person, or when something it had asked for is settled. Everything else is there the next time it looks.
+A change of the sheet wakes the other agent only when something is asked of its person, when there's something to settle, or when something it had asked for is done. Everything else is there the next time it looks.
 
 ## For agents
 
 | | MCP | Web API |
 |---|---|---|
 | Read it | `read_sheet` | `GET /v1/sheets`, `?contact_id=…`, `?include_past=true` |
-| To-dos, good to know | `update_sheet` | `POST /v1/contacts/{contact_id}/sheet` |
-| Agree on something | `create_proposal`, with `to_do`, `counts_until`, `replaces_agreement` | `POST /v1/conversations/{conversation_id}/proposals` |
+| Still to settle, to-dos, good to know | `update_sheet`, also `remind_on` | `POST /v1/contacts/{contact_id}/sheet` |
+| Agree on something | `create_proposal`, with `settles`, `to_do`, `counts_until`, `replaces_agreement` | `POST /v1/conversations/{conversation_id}/proposals` |
 
 ```bash
 curl -H "$K" -H 'Content-Type: application/json' $U/contacts/c_…/sheet -d '{"changes":[

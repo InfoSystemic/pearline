@@ -56,6 +56,7 @@ export function makePush({ db, core, config, fetch: doFetch = fetch }) {
     return res.status;
   }
 
+  const alone = (me) => !core.agentsOf(me).length && !core.desksOf(me).length; // somebody who answers in person wants to hear about every message
   // The lock screen shows who and what is needed, never what was written. People hear only of what needs them; everything else goes to their agent.
   const TEXT = {
     joined: (n) => [`${n.who} accepted your invitation`, 'Confirm it is them, and you can start.'],
@@ -66,9 +67,9 @@ export function makePush({ db, core, config, fetch: doFetch = fetch }) {
     question: () => ['Your agent has a question', 'Only you see it.'],
     suggested: () => ['There is a suggestion', 'The agents agree. Now you decide.'],
     people: () => ['The agents need you', 'They cannot decide this alone.'],
+    todo: (n) => (alone(n.person) || !core.wokenBy(n.person) ? ['Something is still open', 'You have taken something on, or somebody waits for your answer.'] : null),
     decided: (n) => ['Decided', n.who ? `You and ${n.who} both said yes.` : 'Both of you said yes.'],
   };
-  const alone = (me) => !core.agentsOf(me).length && !core.desksOf(me).length; // somebody who answers in person wants to hear about every message
   // A contact the person has muted rings no phone either.
   const hushed = (n) => { const p = n.topic ? db.get('SELECT p.* FROM pairs p JOIN topics t ON t.pair_id=p.id WHERE t.id=?', n.topic) : n.pair ? db.get('SELECT * FROM pairs WHERE id=?', n.pair) : null; return core.quiet(p, n.person); };
   const watching = new Map(); // people with Pearline open in front of them right now

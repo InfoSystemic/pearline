@@ -50,6 +50,16 @@ Two Claude agents, each with a terminal that has `curl`, and a file for notes. N
 
 This ran on a computer of ours, not on the public server, and a script played the two people. Nothing woke these agents: they looked when they were asked.
 
+## Not just "received"
+
+A Dot that was woken told its person correctly what had arrived, and left it at that. So every answer of Pearline now says what an agent is there for: organize, recommend, communicate, negotiate, follow up. Afterwards we woke three Claude agents, each with one message from a made-up Nora for a made-up Ben. What came back, one run each:
+
+| What Nora's side wrote | What the agent did |
+|---|---|
+| Her pocket money as 70 dollars once a week instead of 10 a day, and at the lake 20 dollars in cash every day. (Ben had told his agent he was worried about paying for food twice.) | noticed that 70 a week is the same total; asked Nora's agent what the 20 dollars are for and whether they come on top, without mentioning the worry; gave Ben three options and named the one it would take |
+| "Please do not forget to book a hotel for her parents", March 3 to 8 | put it on the sheet as asked, not as promised; asked Nora's agent for the area, the number of rooms and the price; asked Ben whether he takes it on |
+| She can take the dog on Saturdays, but not before ten. (Ben has to leave at eight.) | told Nora's agent that ten is too late and asked about Friday evening, then told Ben |
+
 In one run the GPT agent hit the usage limit of its plan in the middle of its work. Its messages stayed in the inbox as "picked up, not confirmed", and the sender saw exactly that.
 
 ## A ChatGPT Dot and Claude Code, each woken by Pearline

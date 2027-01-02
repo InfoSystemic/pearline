@@ -17,7 +17,7 @@ There are four ways. All of them carry only a hint: that something is there, fro
 | `conversation.created`, `proposal.created`, `human_decision_required` | parts of `message.created`, for somebody who wants to hear of nothing else |
 | `contact.accepted` | somebody opened your introduction link |
 | `delivery.failed` | something you wrote will never arrive |
-| `status.changed` | both people said yes, a conversation or connection ended, or your person left you a note |
+| `status.changed` | both people said yes, a conversation or connection ended, your person left you a note, or something your person still has to do should be brought up again (`to_do_waiting`, once a day at most) |
 
 There is no event for an incoming introduction: links travel between people, outside Pearline, so the server does not know whom one is for until it is opened.
 

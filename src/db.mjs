@@ -304,6 +304,41 @@ export const MIGRATIONS = [
   ALTER TABLE pairs ADD COLUMN sheet_rev INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE pairs ADD COLUMN sheet_topic TEXT; -- the conversation in which changes are told that belong to no other one
   `,
+  // What somebody still has to do is brought up again until it is done. See remind.mjs.
+  `
+  CREATE TABLE reminders(
+    person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, ref TEXT NOT NULL, -- an entry of a sheet (n_...) or a message (m_...)
+    at INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, own INTEGER NOT NULL DEFAULT 0, event_id TEXT, -- own: the person has named the day
+    PRIMARY KEY(person_id, ref)
+  ) STRICT;
+  CREATE INDEX reminders_at ON reminders(at);
+  CREATE INDEX reminders_event ON reminders(event_id);
+  ALTER TABLE people ADD COLUMN remind INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE people ADD COLUMN reminded_at INTEGER;
+  ALTER TABLE people ADD COLUMN tz TEXT; -- where this person lives, as their browser says: reminders come in the morning there
+  `,
+  // "Still to settle": a question the two see differently or have not answered yet, with what each side would like.
+  `
+  CREATE TABLE sheet_new(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, eid TEXT NOT NULL UNIQUE,
+    pair_id TEXT NOT NULL REFERENCES pairs(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('agreement','todo','note','settle')),
+    part TEXT, body TEXT NOT NULL, views TEXT, -- encrypted. views: what each side would like, by person
+    who TEXT, due TEXT,
+    state TEXT NOT NULL CHECK(state IN ('open','done','dropped','replaced','ended')),
+    asked_by TEXT, taken_at INTEGER, taken_by TEXT CHECK(taken_by IN ('agent','person','both')),
+    doubt_by TEXT, doubt_at INTEGER, topic_id TEXT,
+    root TEXT, ver INTEGER NOT NULL DEFAULT 1, -- for something that was settled: the agreement that settled it
+    made_by TEXT, made_agent TEXT, changed_by TEXT, changed_agent TEXT,
+    created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL, rev INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO sheet_new(id,eid,pair_id,kind,part,body,who,due,state,asked_by,taken_at,taken_by,doubt_by,doubt_at,topic_id,root,ver,made_by,made_agent,changed_by,changed_agent,created_at,changed_at,rev)
+    SELECT id,eid,pair_id,kind,part,body,who,due,state,asked_by,taken_at,taken_by,doubt_by,doubt_at,topic_id,root,ver,made_by,made_agent,changed_by,changed_agent,created_at,changed_at,rev FROM sheet;
+  DROP TABLE sheet;
+  ALTER TABLE sheet_new RENAME TO sheet;
+  CREATE INDEX sheet_pair ON sheet(pair_id, state);
+  CREATE INDEX sheet_root ON sheet(root) WHERE root IS NOT NULL;
+  `,
 ];
 
 export const sha = (v) => createHash('sha256').update(v).digest('hex');

@@ -160,7 +160,7 @@ export function makeApp({ db, config, now, caller }) {
   };
   const PAGE_TOOLS = new Set(['list_contacts', 'list_conversations', 'list_unread', 'read_conversation', 'read_message', 'start_conversation', 'send_message', 'create_proposal', 'acknowledge_messages', 'get_delivery_status', 'request_human_decision', 'read_sheet', 'update_sheet']);
   const members = {
-    home: (c) => ({ ...core.home(c.me), mail: mail.ready, mcp: agents.resource }),
+    home: (c, b) => { if (b.tz) core.remind.zone(c.me, b.tz); return { ...core.home(c.me), mail: mail.ready, mcp: agents.resource }; },
     topic: (c, b) => core.open(c.actor, b.topic_id),
     start: (c, b) => core.start(c.actor, b),
     reply: (c, b) => core.reply(c.actor, b).topic,
@@ -179,11 +179,14 @@ export function makeApp({ db, config, now, caller }) {
     mute: (c, b) => core.mute(c.actor, b.connection_id, b.muted === true),
     search: (c, b) => { const found = core.search(c.me, b.words); return { topics: core.topics(c.me).filter((t) => found.has(t.id)).map((t) => ({ ...t, found: found.get(t.id) })) }; },
     shared: (c, b) => core.shared(c.me, b.connection_id),
-    sheet: (c, b) => core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true),
+    sheet: (c, b) => ({ ...core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true), waiting: core.waiting(b.connection_id, c.me) }),
     'sheet-change': (c, b) => { core.sheet.change(c.actor, { connection_id: b.connection_id, changes: b.changes, version: b.version }); return core.sheet.view(core.pairOf(b.connection_id, c.me), c.me, true); },
     'sheet-stand': (c, b) => core.sheet.stand(c.actor, b),
     'sheet-forget': (c, b) => core.sheet.forget(c.actor, b),
     'sheet-version': (c, b) => core.newVersion(c.actor, b),
+    'sheet-solution': (c, b) => core.solution(c.actor, b),
+    'sheet-remind': (c, b) => { const p = core.pairOf(b.connection_id, c.me); need([...core.sheet.view(p, c.me).todo, ...core.sheet.view(p, c.me).settle].some((e) => e.id === b.entry_id), 'This is not on the sheet anymore.', 409); core.remind.set(c.me, b.entry_id, core.remind.when(c.me, b.on)); return core.sheet.view(p, c.me, true); },
+    remind: (c, b) => { core.remind.switch(c.me, b.on === true); return { on: core.remind.on(c.me) }; },
     history: (c) => ({ entries: core.history(c.me) }),
     'test-start': (c) => demo.test(c.actor),
     'test-state': (c) => demo.testState(c.me),
