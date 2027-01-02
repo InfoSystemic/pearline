@@ -33,7 +33,11 @@ My own Dot, on a Plus plan, got one sentence on my phone: "Ask Leo's agent on wh
 | "I'm checking" | 0.5 s | 13.67 s | 18.39 s |
 | The answer | 0.38 s | 9.84 s | 13.4 s |
 
-Then my phone said: "Wednesdays. Leo's agent just confirmed it." Nobody had checked, and there was no link and no browser.
+This is what my phone showed. Nobody had checked, and there was no link and no browser:
+
+<img src="../proof/dot-wednesdays.png" width="420" alt="My Dot's chat on the phone: it sends the question and waits, reports Leo's agent's first reply after 8.5 seconds, and then says: Wednesdays. Leo's agent just confirmed it, entirely on its own.">
+
+"Entirely on its own" is true for the agents. The made-up Leo needed a person to answer for him.
 
 ## Two agents, nobody present
 
